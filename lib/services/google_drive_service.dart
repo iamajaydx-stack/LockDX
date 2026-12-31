@@ -125,12 +125,13 @@ class GoogleDriveService {
   static const String folderMimeType = 'application/vnd.google-apps.folder';
 
   bool _initialized = false;
-  GoogleSignInAccount? _currentAccount;
+  String? _currentEmail;
+  String? _currentDisplayName;
   String? _cachedAccessToken;
 
-  GoogleSignInAccount? get currentAccount => _currentAccount;
-  String? get currentEmail => _currentAccount?.email;
-  bool get isSignedIn => _currentAccount != null;
+  String? get currentEmail => _currentEmail;
+  String? get currentDisplayName => _currentDisplayName;
+  bool get isSignedIn => _cachedAccessToken != null && _cachedAccessToken!.isNotEmpty;
 
   Future<void> _ensureInitialized() async {
     if (_initialized) return;
@@ -138,34 +139,42 @@ class GoogleDriveService {
     _initialized = true;
   }
 
-  Future<GoogleSignInAccount?> restoreSessionSilently() async {
+  /// Checks silently for an already-authorized Drive token (no UI popup, no serverClientId).
+  Future<String?> restoreSessionSilently() async {
     try {
       await _ensureInitialized();
-      final attempt = GoogleSignIn.instance.attemptLightweightAuthentication();
-      if (attempt == null) return _currentAccount;
-      final account = await attempt;
-      if (account != null) {
-        _currentAccount = account;
+      final authz = await GoogleSignIn.instance.authorizationClient
+          .authorizationForScopes(requiredScopes);
+      if (authz == null || authz.accessToken.isEmpty) {
+        return null;
       }
-      return _currentAccount;
+      _cachedAccessToken = authz.accessToken;
+      if (_currentEmail == null || _currentEmail!.isEmpty) {
+        await _fetchUserProfileFromDrive(_cachedAccessToken!);
+      }
+      return _currentEmail ?? 'Google Drive';
     } catch (_) {
       return null;
     }
   }
 
-  Future<GoogleSignInAccount> signInInteractive() async {
+  /// Interactive Google Drive OAuth authorization requesting BOTH
+  /// `drive.appdata` and `drive.file` scopes via Play Services `AuthorizationClient`.
+  /// Works strictly with Android OAuth Client ID (`com.ajaydx.lockdx` + SHA-1),
+  /// without requiring `serverClientId` or `google-services.json`.
+  Future<String> signInInteractive() async {
     try {
       await _ensureInitialized();
-      final account = await GoogleSignIn.instance.authenticate(
-        scopeHint: requiredScopes,
-      );
-      _currentAccount = account;
-      final authz = await account.authorizationClient.authorizationForScopes(
-            requiredScopes,
-          ) ??
-          await account.authorizationClient.authorizeScopes(requiredScopes);
+      final authz = await GoogleSignIn.instance.authorizationClient
+          .authorizeScopes(requiredScopes);
+      if (authz.accessToken.isEmpty) {
+        throw const GoogleDriveAuthException(
+          'Google Drive did not return an access token. Check OAuth setup in README_GOOGLE_DRIVE_SETUP.md.',
+        );
+      }
       _cachedAccessToken = authz.accessToken;
-      return account;
+      final email = await _fetchUserProfileFromDrive(authz.accessToken);
+      return email ?? _currentEmail ?? 'Connected Google Account';
     } on GoogleSignInException catch (e) {
       if (e.code == GoogleSignInExceptionCode.canceled) {
         throw const GoogleDriveAuthException(
@@ -175,18 +184,40 @@ class GoogleDriveService {
       }
       throw GoogleDriveAuthException(_friendlySignInError(e));
     } catch (e) {
+      if (e is GoogleDriveAuthException) rethrow;
       throw GoogleDriveAuthException(
         'Google Sign-In failed. Check OAuth & SHA-1 setup in README_GOOGLE_DRIVE_SETUP.md. ($e)',
       );
     }
   }
 
+  Future<String?> _fetchUserProfileFromDrive(String accessToken) async {
+    final httpClient = http.Client();
+    try {
+      final api = drive.DriveApi(_BearerAuthClient(accessToken, httpClient));
+      final about = await api.about.get($fields: 'user(emailAddress,displayName)');
+      final email = about.user?.emailAddress;
+      if (email != null && email.isNotEmpty) {
+        _currentEmail = email;
+      }
+      final name = about.user?.displayName;
+      if (name != null && name.isNotEmpty) {
+        _currentDisplayName = name;
+      }
+      return _currentEmail;
+    } catch (_) {
+      return _currentEmail;
+    } finally {
+      httpClient.close();
+    }
+  }
+
   Future<void> signOut() async {
     try {
       await _ensureInitialized();
-      if (_cachedAccessToken != null && _currentAccount != null) {
+      if (_cachedAccessToken != null && _cachedAccessToken!.isNotEmpty) {
         try {
-          await _currentAccount!.authorizationClient.clearAuthorizationToken(
+          await GoogleSignIn.instance.authorizationClient.clearAuthorizationToken(
             accessToken: _cachedAccessToken!,
           );
         } catch (_) {}
@@ -195,44 +226,33 @@ class GoogleDriveService {
     } catch (_) {
       // Safe no-op.
     } finally {
-      _currentAccount = null;
+      _currentEmail = null;
+      _currentDisplayName = null;
       _cachedAccessToken = null;
     }
   }
 
   Future<String> _obtainValidToken({bool allowInteractiveAuth = false}) async {
     await _ensureInitialized();
-    var account = _currentAccount;
-    if (account == null) {
-      account = await restoreSessionSilently();
-      if (account == null && allowInteractiveAuth) {
-        account = await signInInteractive();
-      }
-    }
-    if (account == null) {
-      throw const GoogleDriveAuthException('Please sign in to Google Drive first.');
-    }
-
     if (_cachedAccessToken != null && _cachedAccessToken!.isNotEmpty) {
       return _cachedAccessToken!;
     }
-    final silent = await account.authorizationClient.authorizationForScopes(
-      requiredScopes,
-    );
-    if (silent != null) {
+    final silent = await GoogleSignIn.instance.authorizationClient
+        .authorizationForScopes(requiredScopes);
+    if (silent != null && silent.accessToken.isNotEmpty) {
       _cachedAccessToken = silent.accessToken;
       return silent.accessToken;
     }
     if (!allowInteractiveAuth) {
       throw const GoogleDriveAuthException(
-        'Drive permission needs renewal. Tap Sign In / Sync Now to reconnect.',
+        'Please sign in to Google Drive first.',
       );
     }
-    final interactive = await account.authorizationClient.authorizeScopes(
-      requiredScopes,
-    );
-    _cachedAccessToken = interactive.accessToken;
-    return interactive.accessToken;
+    await signInInteractive();
+    if (_cachedAccessToken == null || _cachedAccessToken!.isEmpty) {
+      throw const GoogleDriveAuthException('Please sign in to Google Drive first.');
+    }
+    return _cachedAccessToken!;
   }
 
   Future<T> _withDriveApi<T>(
@@ -246,10 +266,12 @@ class GoogleDriveService {
         final api = drive.DriveApi(_BearerAuthClient(token, httpClient));
         return await action(api);
       } on drive.DetailedApiRequestError catch (e) {
-        if (e.status == 401 && _currentAccount != null) {
-          await _currentAccount!.authorizationClient.clearAuthorizationToken(
-            accessToken: token,
-          );
+        if (e.status == 401) {
+          try {
+            await GoogleSignIn.instance.authorizationClient.clearAuthorizationToken(
+              accessToken: token,
+            );
+          } catch (_) {}
           _cachedAccessToken = null;
           token = await _obtainValidToken(allowInteractiveAuth: allowInteractiveAuth);
           final retryApi = drive.DriveApi(_BearerAuthClient(token, httpClient));

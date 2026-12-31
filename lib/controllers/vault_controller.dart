@@ -384,7 +384,7 @@ class VaultController extends ChangeNotifier {
     _isBusy = true;
     notifyListeners();
     try {
-      final account = await _drive.signInInteractive();
+      final email = await _drive.signInInteractive();
       final manifestJson = await _drive.readAppDataText(
         GoogleDriveService.appDataManifestName,
         allowInteractiveAuth: true,
@@ -396,7 +396,7 @@ class VaultController extends ChangeNotifier {
         GoogleDriveService.appDataPasswordsName,
         allowInteractiveAuth: true,
       );
-      _pendingRestoreEmail = account.email;
+      _pendingRestoreEmail = email;
       _pendingRestoreManifestJson = manifestJson;
       _pendingRestorePasswordsJson = passwordsJson;
       return null;
@@ -944,8 +944,8 @@ class VaultController extends ChangeNotifier {
             message: 'Sign in to Google Drive to sync.',
           );
         }
-        final acc = await _drive.signInInteractive();
-        _bootFlags = _bootFlags.copyWith(googleEmail: acc.email);
+        final email = await _drive.signInInteractive();
+        _bootFlags = _bootFlags.copyWith(googleEmail: email);
         await _storage.saveBootFlags(_bootFlags);
       }
 
@@ -1040,8 +1040,8 @@ class VaultController extends ChangeNotifier {
     }
     try {
       if (!_drive.isSignedIn) {
-        final acc = await _drive.signInInteractive();
-        _bootFlags = _bootFlags.copyWith(googleEmail: acc.email);
+        final email = await _drive.signInInteractive();
+        _bootFlags = _bootFlags.copyWith(googleEmail: email);
         await _storage.saveBootFlags(_bootFlags);
       }
       _transferProgress[item.id] = 0.0;
@@ -1144,8 +1144,8 @@ class VaultController extends ChangeNotifier {
     _isBusy = true;
     notifyListeners();
     try {
-      final account = await _drive.signInInteractive();
-      _bootFlags = _bootFlags.copyWith(googleEmail: account.email);
+      final email = await _drive.signInInteractive();
+      _bootFlags = _bootFlags.copyWith(googleEmail: email);
       await _storage.saveBootFlags(_bootFlags);
       await syncNow(force: true);
       return null;
@@ -1220,8 +1220,8 @@ class VaultController extends ChangeNotifier {
       if (!_drive.isSignedIn) {
         final silent = await _drive.restoreSessionSilently();
         if (silent == null && force) {
-          final acc = await _drive.signInInteractive();
-          _bootFlags = _bootFlags.copyWith(googleEmail: acc.email);
+          final email = await _drive.signInInteractive();
+          _bootFlags = _bootFlags.copyWith(googleEmail: email);
           await _storage.saveBootFlags(_bootFlags);
         } else if (silent == null) {
           return const SyncOperationResult(
