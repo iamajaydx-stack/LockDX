@@ -24,7 +24,7 @@ Future<void> showDriveErrorDialog(
       actions: <Widget>[
         TextButton(
           onPressed: () async {
-            await controller.copySensitive(errorMessage, sensitive: false);
+            await controller.copySensitive(errorMessage);
             if (ctx.mounted) Navigator.of(ctx).pop();
           },
           child: Text(s.copy),

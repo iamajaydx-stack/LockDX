@@ -1,7 +1,6 @@
 import '../models/vault_models.dart';
 
 /// Centralized English & Hindi (Devanagari) UI strings for LockDX.
-/// Strictly Master Password lock (no biometric/face/fingerprint, no CSV, no .lockdx backup).
 class AppStrings {
   const AppStrings(this.language);
 
@@ -18,6 +17,7 @@ class AppStrings {
   String get rename => t('Rename', 'नाम बदलें');
   String get move => t('Move', 'मूव करें');
   String get moveToFolder => t('Move to Folder', 'फ़ोल्डर में मूव करें');
+  String get noFolderOption => t('None (no folder)', 'कोई फ़ोल्डर नहीं');
   String get edit => t('Edit', 'एडिट');
   String get delete => t('Delete', 'डिलीट');
   String get deleteToBin => t('Delete to Bin', 'Recycle Bin में भेजें');
@@ -25,21 +25,22 @@ class AppStrings {
   String get deleteForever => t('Delete Forever', 'हमेशा के लिए हटाएं');
   String get confirm => t('Confirm', 'पुष्टि करें');
   String get ok => t('OK', 'ठीक है');
+  String get open => t('Open', 'खोलें');
+  String get openWith => t('Open with...', 'दूसरे ऐप से खोलें...');
   String get close => t('Close', 'बंद करें');
   String get search => t('Search', 'खोजें');
   String get all => t('All', 'सभी');
-  String get unfiled => t('Unfiled', 'बिना फ़ोल्डर');
   String get copy => t('Copy', 'कॉपी');
+  String get copyAll => t('Copy All', 'सभी कॉपी करें');
   String get copied => t('Copied', 'कॉपी हो गया');
   String get clear => t('Clear', 'साफ़ करें');
   String get retry => t('Retry', 'फिर प्रयास करें');
   String get loadMore => t('Load More', 'और लोड करें');
   String get loading => t('Please wait...', 'कृपया प्रतीक्षा करें...');
 
-  // Tabs
+  // Tabs (strictly 3 tabs)
   String get tabPasswords => t('Passwords', 'पासवर्ड');
   String get tabVault => t('Vault', 'Vault');
-  String get tabGenerator => t('Generator', 'जनरेटर');
   String get tabSettings => t('Settings', 'सेटिंग्स');
 
   // Theme Modes
@@ -90,20 +91,24 @@ class AppStrings {
     'गलत Master Password। कृपया फिर प्रयास करें।',
   );
 
-  // Reveal Existing Password Gate
+  // Linked Username/Email + Password Reveal Gate
   String get revealPasswordTitle =>
       t('Verify Master Password', 'Master Password सत्यापित करें');
   String get revealPasswordSubtitle => t(
-    'Enter your app-open Master Password to reveal this saved password.',
-    'इस सेव किए गए पासवर्ड को देखने के लिए अपना Master Password डालें।',
+    'Enter your app-open Master Password to reveal Username/Email and Password.',
+    'यूज़रनेम/ईमेल और पासवर्ड देखने के लिए अपना Master Password डालें।',
   );
   String get revealButton => t('Reveal', 'दिखाएं');
+  String get showCredentials => t('Show login details', 'लॉगिन विवरण दिखाएं');
+  String get hideCredentials => t('Hide login details', 'लॉगिन विवरण छुपाएं');
   String get showPassword => t('Show password', 'पासवर्ड दिखाएं');
   String get hidePassword => t('Hide password', 'पासवर्ड छुपाएं');
   String get autoHideNote => t(
-    'Password will auto-hide in 30s or when leaving this screen.',
-    'यह पासवर्ड 30 सेकंड बाद या स्क्रीन छोड़ने पर अपने-आप छुप जाएगा।',
+    'Username/Email and Password will auto-hide in 30s or when leaving this screen.',
+    'यूज़रनेम/ईमेल और पासवर्ड 30 सेकंड बाद या स्क्रीन छोड़ने पर अपने-आप छुप जाएंगे।',
   );
+  String get hiddenCredentialPlaceholder =>
+      t('Tap eye icon to reveal', 'देखने के लिए आँख आइकन दबाएं');
 
   // Google Account & Sync
   String get googleAccount => t('Google Account', 'Google अकाउंट');
@@ -163,19 +168,24 @@ class AppStrings {
   String get notesLabel => t('Notes (Encrypted)', 'नोट्स (एन्क्रिप्टेड)');
   String get categoryLabel => t('Category', 'कैटेगरी');
   String get folderLabel => t('Folder', 'फ़ोल्डर');
+  String get folderOptionalLabel =>
+      t('Folder (optional)', 'फ़ोल्डर (वैकल्पिक)');
   String get favoritePin => t('Pin as Favorite', 'फ़ेवरिट पिन करें');
   String get pin => t('Pin', 'पिन');
   String get unpin => t('Unpin', 'अनपिन');
-  String get generate => t('Generate', 'जनरेट करें');
   String get copyUsername => t('Copy Username', 'यूज़रनेम कॉपी करें');
   String get copyPassword => t('Copy Password', 'पासवर्ड कॉपी करें');
   String get usernameCopied => t('Username copied', 'यूज़रनेम कॉपी हुआ');
-  String get passwordCopied => t(
-    'Password copied (auto-clear active)',
-    'पासवर्ड कॉपी हुआ (ऑटो-क्लियर चालू)',
-  );
+  String get passwordCopied => t('Password copied', 'पासवर्ड कॉपी हुआ');
   String get movedToBin =>
       t('Moved to Recycle Bin', 'Recycle Bin में भेजा गया');
+
+  // Strength labels (kept for Add/Edit Password & Setup)
+  String get strengthWeak => t('Weak', 'कमज़ोर');
+  String get strengthFair => t('Fair', 'ठीक');
+  String get strengthGood => t('Good', 'अच्छा');
+  String get strengthStrong => t('Strong', 'मज़बूत');
+  String get strengthUltra => t('Ultra Strong', 'अति मज़बूत');
 
   // Vault Screen
   String get vaultBannerTitle => t(
@@ -183,8 +193,8 @@ class AppStrings {
     'Google Drive > LockDX Vault में अनएन्क्रिप्टेड सेव होता है',
   );
   String get vaultBannerSubtitle => t(
-    'Open files anytime directly in Google Drive without LockDX.',
-    'LockDX के बिना भी Google Drive से फ़ाइलें सीधे खोल सकते हैं।',
+    'Tap any file to preview inside LockDX, or download directly to your phone.',
+    'किसी भी फ़ाइल को LockDX के अंदर देखने के लिए टैप करें या सीधे फ़ोन में डाउनलोड करें।',
   );
   String get lockdxVaultTab => t('LockDX Vault', 'LockDX Vault');
   String get allDriveTab => t('All Drive', 'All Drive');
@@ -217,8 +227,11 @@ class AppStrings {
   String get otherFiles => t('Other Files', 'Other Files');
   String get saveToDownloads =>
       t('Save to Downloads', 'Downloads में सेव करें');
+  String savedToDownloads(String name) =>
+      t('Saved to Downloads: $name', 'Downloads में सेव हुआ: $name');
   String get savedToLocation =>
       t('File saved successfully.', 'फ़ाइल सफलतापूर्वक सेव हो गई।');
+  String get downloadFailed => t('Download failed.', 'डाउनलोड विफल रहा।');
   String get shareFile => t('Share', 'शेयर करें');
   String get displayNameLabel => t('Display Name', 'दिखने वाला नाम');
   String get extensionPreservedHint => t(
@@ -238,15 +251,31 @@ class AppStrings {
   String get autoSyncDocBadge => t('Auto-sync <= 5 MB', 'ऑटो-सिंक <= 5 MB');
   String get manualSyncBadge => t('Manual Sync', 'मैन्युअल Sync');
   String get apkSafeHint => t(
-    'For safety, LockDX never installs APKs directly. Save to Downloads or open in Google Drive, then install from Files.',
-    'सुरक्षा के लिए LockDX सीधे APK इंस्टॉल नहीं करता। Downloads में सेव करें या Google Drive में खोलकर Files से इंस्टॉल करें।',
+    'For safety, LockDX never installs APKs directly. Save to Downloads, then install from your phone\'s Files app.',
+    'सुरक्षा के लिए LockDX सीधे APK इंस्टॉल नहीं करता। Downloads में सेव करें, फिर फ़ोन के Files ऐप से इंस्टॉल करें।',
   );
   String get photosPickerNote => t(
     'Google Photos library items do not appear automatically. Pick photos or videos here to save them in LockDX Vault.',
     'Google Photos की फ़ोटो अपने-आप नहीं आतीं। LockDX Vault में सेव करने के लिए यहीं से फ़ोटो/वीडियो चुनकर अपलोड करें।',
   );
+  String get noAppToOpen => t(
+    'No app found to open this file. Try Share or Save to Downloads.',
+    'यह फ़ाइल खोलने के लिए कोई ऐप नहीं मिला। शेयर करें या Downloads में सेव करें।',
+  );
+  String get textPreviewTruncated => t(
+    'Large file (>2 MB): showing first 2 MB preview. Use Open with... for full file.',
+    'बड़ी फ़ाइल (>2 MB): पहला 2 MB दिख रहा है। पूरी फ़ाइल के लिए "दूसरे ऐप से खोलें..." चुनें।',
+  );
+  String get videoFallbackHint => t(
+    'If playback stutters, tap Open with... to play in VLC or MX Player.',
+    'अगर वीडियो ठीक से न चले तो VLC या MX Player में चलाने के लिए "दूसरे ऐप से खोलें..." दबाएं।',
+  );
   String uploadingPercent(int pct) => t('Uploading $pct%', 'अपलोड $pct%');
   String downloadingPercent(int pct) => t('Downloading $pct%', 'डाउनलोड $pct%');
+  String get loadingPreview =>
+      t('Preparing preview...', 'प्रीव्यू तैयार हो रहा है...');
+  String get downloadCanceled =>
+      t('Download canceled', 'डाउनलोड रद्द किया गया');
 
   String vaultTypeLabel(VaultItemType type) {
     switch (type) {
@@ -273,9 +302,9 @@ class AppStrings {
     'Choose what to do with items inside this folder:',
     'इस फ़ोल्डर के आइटम के साथ क्या करना है चुनें:',
   );
-  String get moveItemsToUnfiled => t(
-    'Move items to Unfiled / Root (Safe)',
-    'आइटम Unfiled / Root में रखें (सुरक्षित)',
+  String get keepItemsSafely => t(
+    'Keep items safely (remove folder)',
+    'आइटम सुरक्षित रखें (फ़ोल्डर हटाएं)',
   );
   String get moveItemsToBin =>
       t('Also move items to Recycle Bin', 'आइटम Recycle Bin में भी भेजें');
@@ -285,25 +314,6 @@ class AppStrings {
       t('Vault Folders (Drive Folders)', 'Vault फ़ोल्डर (Drive फ़ोल्डर)');
   String get folderEmpty =>
       t('No custom folders yet.', 'अभी कोई कस्टम फ़ोल्डर नहीं है।');
-
-  // Generator
-  String get generatorTitle => t('Password Generator', 'पासवर्ड जनरेटर');
-  String get lengthLabel => t('Length', 'लंबाई');
-  String get uppercase => t('Uppercase (A-Z)', 'बड़े अक्षर (A-Z)');
-  String get lowercase => t('Lowercase (a-z)', 'छोटे अक्षर (a-z)');
-  String get numbers => t('Numbers (0-9)', 'संख्या (0-9)');
-  String get symbols => t('Symbols (!@#\$)', 'चिह्न (!@#\$)');
-  String get excludeAmbiguous => t(
-    'Exclude Ambiguous (0, O, 1, l, I)',
-    'उलझाने वाले अक्षर हटाएं (0, O, 1, l, I)',
-  );
-  String get regenerate => t('Regenerate', 'नया बनाएं');
-  String get usePassword => t('Use Password', 'पासवर्ड उपयोग करें');
-  String get strengthWeak => t('Weak', 'कमज़ोर');
-  String get strengthFair => t('Fair', 'ठीक');
-  String get strengthGood => t('Good', 'अच्छा');
-  String get strengthStrong => t('Strong', 'मज़बूत');
-  String get strengthUltra => t('Ultra Strong', 'अति मज़बूत');
 
   // Settings
   String get sectionAccount =>
@@ -315,13 +325,11 @@ class AppStrings {
   String get appLockOffWarningTitle =>
       t('Disable App Lock?', 'App Lock बंद करें?');
   String get appLockOffWarningBody => t(
-    'When App Lock on Open is OFF, LockDX opens straight to Home using a Keystore-wrapped local session key. Anyone with access to your unlocked phone could open the app, though revealing saved passwords still asks for your Master Password.',
-    'App Lock बंद रहने पर LockDX सीधे Home पर खुल जाएगा। सेव किए गए पासवर्ड देखने के लिए फिर भी Master Password मांगा जाएगा।',
+    'When App Lock on Open is OFF, LockDX opens straight to Home using a Keystore-wrapped local session key. Anyone with access to your unlocked phone could open the app, though revealing saved login details still asks for your Master Password.',
+    'App Lock बंद रहने पर LockDX सीधे Home पर खुल जाएगा। सेव किए गए लॉगिन विवरण देखने के लिए फिर भी Master Password मांगा जाएगा।',
   );
   String get autoLockTimer => t('Auto-Lock Timer', 'ऑटो-लॉक टाइमर');
   String get screenshotBlock => t('Block Screenshots', 'स्क्रीनशॉट ब्लॉक करें');
-  String get clipboardAutoClear =>
-      t('Clipboard Auto-Clear', 'क्लिपबोर्ड ऑटो-क्लियर');
   String get changeMasterPassword =>
       t('Change Master Password', 'Master Password बदलें');
   String get currentPasswordLabel =>
@@ -332,22 +340,23 @@ class AppStrings {
     'Master Password updated instantly without re-encrypting Vault media.',
     'Master Password तुरंत अपडेट हो गया (Vault मीडिया को दोबारा एन्क्रिप्ट नहीं करना पड़ा)।',
   );
-  String get lockAppNow => t('Lock App Now', 'अभी ऐप लॉक करें');
   String get sectionData => t('Folders & Data', 'फ़ोल्डर और डेटा');
   String get recycleBin => t('Recycle Bin', 'Recycle Bin');
+  String get clearPreviewCache =>
+      t('Clear Preview Cache', 'प्रीव्यू कैश साफ़ करें');
+  String previewCacheSubtitle(String sizeLabel) => t(
+    'Temporary Drive viewer cache ($sizeLabel, max 200 MB).',
+    'अस्थायी Drive प्रीव्यू कैश ($sizeLabel, अधिकतम 200 MB)।',
+  );
+  String get previewCacheCleared =>
+      t('Preview cache cleared.', 'प्रीव्यू कैश साफ़ हो गया।');
   String get sectionAppearance => t('Appearance & Language', 'थीम और भाषा');
   String get themeModeLabel => t('Theme Mode', 'थीम मोड');
   String get languageLabel => t('Language', 'भाषा');
   String get sectionAbout => t('About', 'परिचय');
   String get aboutSubtitle => t(
-    'LockDX v1.2.1 • Split-security Google Drive vault (AES-256-GCM passwords + unencrypted Drive media).',
-    'LockDX v1.2.1 • स्प्लिट-सिक्योरिटी Google Drive vault (AES-256-GCM पासवर्ड + सामान्य Drive मीडिया)।',
-  );
-  String get wipeVault =>
-      t('Reset / Wipe Local Vault', 'लोकल Vault रीसेट करें');
-  String get wipeVaultWarning => t(
-    'This erases local encrypted cache and Keystore keys on this phone. Your Google Drive backup stays safe unless deleted separately.',
-    'यह इस फ़ोन का लोकल कैश और Keystore keys हटा देगा। Google Drive बैकअप सुरक्षित रहेगा।',
+    'LockDX v1.3.0 • Split-security Google Drive vault (AES-256-GCM passwords + unencrypted Drive media).',
+    'LockDX v1.3.0 • स्प्लिट-सिक्योरिटी Google Drive vault (AES-256-GCM पासवर्ड + सामान्य Drive मीडिया)।',
   );
 
   // Recycle Bin
@@ -358,7 +367,7 @@ class AppStrings {
     'डिलीट की गई Vault फ़ाइलें Google Drive Trash में जाती हैं और ~30 दिनों बाद अपने-आप हट जाती हैं।',
   );
 
-  // Auto-lock & Clipboard Labels
+  // Auto-lock labels
   String autoLockLabel(int seconds) {
     if (seconds == 0) {
       return t('Immediately on background', 'बैकग्राउंड पर तुरंत');
@@ -366,11 +375,6 @@ class AppStrings {
     if (seconds < 60) return '${seconds}s';
     final mins = seconds ~/ 60;
     return '${mins}m';
-  }
-
-  String clipboardClearLabel(int seconds) {
-    if (seconds == 0) return t('Off', 'बंद');
-    return '${seconds}s';
   }
 
   String categoryLabelFor(PasswordCategory cat) {

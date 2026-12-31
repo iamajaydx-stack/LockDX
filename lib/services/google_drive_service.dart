@@ -1303,6 +1303,149 @@ class GoogleDriveService {
     });
   }
 
+  /// Streams a regular Drive file (or exports a Google Doc/Sheet/Slide as PDF)
+  /// directly to [destinationFile] via authenticated OAuth Bearer token.
+  /// Supports cancellation, inline progress callbacks, and 1 automatic token
+  /// refresh on HTTP `401`. Never triggers an Android account-picker popup.
+  Future<File> downloadOrExportToFile({
+    required String driveFileId,
+    required String mimeType,
+    required File destinationFile,
+    bool useReadOnlyToken = false,
+    int expectedBytes = 0,
+    void Function(double progress)? onProgress,
+    bool Function()? isCanceled,
+  }) async {
+    Future<String> getToken({bool forceRefresh = false}) async {
+      if (forceRefresh) {
+        final prev = useReadOnlyToken
+            ? _cachedReadOnlyToken
+            : _cachedAccessToken;
+        if (prev != null && prev.isNotEmpty) {
+          try {
+            await GoogleSignIn.instance.authorizationClient
+                .clearAuthorizationToken(accessToken: prev);
+          } catch (_) {}
+        }
+        if (useReadOnlyToken) {
+          _cachedReadOnlyToken = null;
+        } else {
+          _cachedAccessToken = null;
+        }
+      }
+      if (useReadOnlyToken) {
+        try {
+          return await ensureReadOnlyAccess(interactive: forceRefresh);
+        } catch (_) {
+          // Fall back to regular drive.file token for files created by LockDX.
+          return _obtainValidToken(allowInteractiveAuth: forceRefresh);
+        }
+      }
+      return _obtainValidToken(allowInteractiveAuth: false);
+    }
+
+    final isWorkspaceDoc =
+        mimeType == 'application/vnd.google-apps.document' ||
+        mimeType == 'application/vnd.google-apps.spreadsheet' ||
+        mimeType == 'application/vnd.google-apps.presentation';
+
+    final uri = isWorkspaceDoc
+        ? Uri.https(
+            'www.googleapis.com',
+            '/drive/v3/files/$driveFileId/export',
+            const <String, String>{'mimeType': 'application/pdf'},
+          )
+        : Uri.https(
+            'www.googleapis.com',
+            '/drive/v3/files/$driveFileId',
+            const <String, String>{'alt': 'media'},
+          );
+
+    var token = await getToken();
+    final client = http.Client();
+    final tmp = File('${destinationFile.path}.part');
+    try {
+      http.StreamedResponse response;
+      Future<http.StreamedResponse> sendOnce(String accessToken) {
+        final req = http.Request('GET', uri);
+        req.headers['Authorization'] = 'Bearer $accessToken';
+        return client.send(req);
+      }
+
+      response = await sendOnce(token);
+      if (response.statusCode == 401) {
+        await response.stream.drain<void>();
+        token = await getToken(forceRefresh: true);
+        response = await sendOnce(token);
+      }
+
+      if (response.statusCode == 403) {
+        await response.stream.drain<void>();
+        throw const GoogleDriveAuthException(
+          'Access denied (403). Check Google Drive permissions and retry.',
+          statusCode: 403,
+        );
+      }
+      if (response.statusCode == 404) {
+        await response.stream.drain<void>();
+        throw const GoogleDriveAuthException(
+          'File not found on Google Drive (404).',
+          statusCode: 404,
+        );
+      }
+      if (response.statusCode < 200 || response.statusCode >= 300) {
+        await response.stream.drain<void>();
+        throw GoogleDriveAuthException(
+          'Google Drive returned HTTP ${response.statusCode}.',
+          statusCode: response.statusCode,
+        );
+      }
+
+      final total = (response.contentLength ?? 0) > 0
+          ? response.contentLength!
+          : expectedBytes;
+
+      if (!await destinationFile.parent.exists()) {
+        await destinationFile.parent.create(recursive: true);
+      }
+      final sink = tmp.openWrite();
+      var received = 0;
+      try {
+        await for (final chunk in response.stream) {
+          if (isCanceled?.call() == true) {
+            throw const GoogleDriveAuthException(
+              'Download canceled.',
+              isCanceled: true,
+            );
+          }
+          sink.add(chunk);
+          received += chunk.length;
+          if (total > 0 && onProgress != null) {
+            onProgress((received / total).clamp(0.0, 0.99));
+          }
+        }
+        await sink.flush();
+        await sink.close();
+        if (await destinationFile.exists()) {
+          await destinationFile.delete();
+        }
+        onProgress?.call(1.0);
+        return await tmp.rename(destinationFile.path);
+      } catch (e) {
+        await sink.close();
+        if (await tmp.exists()) await tmp.delete();
+        rethrow;
+      }
+    } on SocketException {
+      if (await tmp.exists()) await tmp.delete();
+      throw const GoogleDriveAuthException(
+        'No internet connection. Check network and try again.',
+      );
+    } finally {
+      client.close();
+    }
+  }
+
   VaultItemType _inferTypeFromParentOrExt(
     String parentId,
     Map<String, String> defaultIds,

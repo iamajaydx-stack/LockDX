@@ -1,9 +1,12 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../controllers/vault_controller.dart';
 import '../models/vault_models.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ai_mix_widgets.dart';
+import '../widgets/password_reveal_dialog.dart';
 import 'password_editor_screen.dart';
 import 'secondary_screens.dart';
 
@@ -16,28 +19,84 @@ class PasswordsTab extends StatefulWidget {
   State<PasswordsTab> createState() => _PasswordsTabState();
 }
 
-class _PasswordsTabState extends State<PasswordsTab> {
+class _PasswordsTabState extends State<PasswordsTab>
+    with WidgetsBindingObserver {
+  static const Duration _autoHideDuration = Duration(seconds: 30);
+
   final _searchCtrl = TextEditingController();
   String _query = '';
 
-  /// `null` = All, `'__unfiled__'` = Unfiled, otherwise folder ID.
+  /// `null` = All, otherwise custom folder ID.
   String? _selectedFolderFilter;
   PasswordCategory? _selectedCategory;
 
+  /// IDs of entries whose Username/Email + Password are temporarily revealed together.
+  final Set<String> _revealedEntryIds = <String>{};
+  final Map<String, Timer> _autoHideTimers = <String, Timer>{};
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _hideAllRevealed();
+    }
+  }
+
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _hideAllRevealed(notify: false);
     _searchCtrl.dispose();
     super.dispose();
+  }
+
+  void _hideAllRevealed({bool notify = true}) {
+    for (final timer in _autoHideTimers.values) {
+      timer.cancel();
+    }
+    _autoHideTimers.clear();
+    if (_revealedEntryIds.isNotEmpty) {
+      _revealedEntryIds.clear();
+      if (notify && mounted) setState(() {});
+    }
+  }
+
+  void _hideEntry(String id) {
+    _autoHideTimers.remove(id)?.cancel();
+    if (_revealedEntryIds.remove(id) && mounted) {
+      setState(() {});
+    }
+  }
+
+  Future<void> _toggleRevealEntry(PasswordEntry entry) async {
+    if (_revealedEntryIds.contains(entry.id)) {
+      _hideEntry(entry.id);
+      return;
+    }
+    final verified = await showMasterPasswordRevealDialog(
+      context,
+      widget.controller,
+    );
+    if (!verified || !mounted) return;
+
+    _autoHideTimers.remove(entry.id)?.cancel();
+    setState(() => _revealedEntryIds.add(entry.id));
+    _autoHideTimers[entry.id] = Timer(
+      _autoHideDuration,
+      () => _hideEntry(entry.id),
+    );
   }
 
   List<PasswordEntry> _filteredEntries(List<PasswordEntry> all) {
     final q = _query.trim().toLowerCase();
     return all.where((e) {
-      if (_selectedFolderFilter == '__unfiled__' && e.folderId != null) {
-        return false;
-      }
       if (_selectedFolderFilter != null &&
-          _selectedFolderFilter != '__unfiled__' &&
           e.folderId != _selectedFolderFilter) {
         return false;
       }
@@ -56,13 +115,12 @@ class _PasswordsTabState extends State<PasswordsTab> {
     }).toList();
   }
 
-  String _folderName(String? folderId) {
-    final s = widget.controller.strings;
-    if (folderId == null) return s.unfiled;
+  String? _folderName(String? folderId) {
+    if (folderId == null) return null;
     for (final f in widget.controller.passwordFolders) {
       if (f.id == folderId) return f.name;
     }
-    return s.unfiled;
+    return null;
   }
 
   Future<void> _showRenameDialog(PasswordEntry entry) async {
@@ -105,12 +163,12 @@ class _PasswordsTabState extends State<PasswordsTab> {
         title: Text(s.moveToFolder),
         children: <Widget>[
           SimpleDialogOption(
-            onPressed: () => Navigator.of(ctx).pop('__unfiled__'),
+            onPressed: () => Navigator.of(ctx).pop('__none__'),
             child: Row(
               children: <Widget>[
                 const Icon(Icons.folder_off_outlined, size: 18),
                 const SizedBox(width: 10),
-                Text(s.unfiled),
+                Text(s.noFolderOption),
               ],
             ),
           ),
@@ -136,22 +194,18 @@ class _PasswordsTabState extends State<PasswordsTab> {
     if (chosen == null) return;
     await widget.controller.movePasswordToFolder(
       entry.id,
-      chosen == '__unfiled__' ? null : chosen as String,
+      chosen == '__none__' ? null : chosen as String,
     );
   }
 
   Future<void> _openEditor({PasswordEntry? existing}) async {
-    final initialFolder =
-        (_selectedFolderFilter != null &&
-            _selectedFolderFilter != '__unfiled__')
-        ? _selectedFolderFilter
-        : null;
+    _hideAllRevealed();
     await Navigator.of(context).push(
       MaterialPageRoute<bool>(
         builder: (_) => PasswordEditorScreen(
           controller: widget.controller,
           existing: existing,
-          initialFolderId: initialFolder,
+          initialFolderId: _selectedFolderFilter,
         ),
       ),
     );
@@ -162,6 +216,12 @@ class _PasswordsTabState extends State<PasswordsTab> {
     final c = context.aiColors;
     final ctrl = widget.controller;
     final s = ctrl.strings;
+
+    // Clear stale folder filter if folder was deleted.
+    if (_selectedFolderFilter != null &&
+        !ctrl.passwordFolders.any((f) => f.id == _selectedFolderFilter)) {
+      _selectedFolderFilter = null;
+    }
 
     final filtered = _filteredEntries(ctrl.activePasswords);
     final pinned = filtered.where((e) => e.isFavorite).toList();
@@ -211,7 +271,7 @@ class _PasswordsTabState extends State<PasswordsTab> {
               ),
             ),
           ),
-          // Folder chips
+          // Folder chips: All, custom folders, + Folder (no Unfiled chip)
           SizedBox(
             height: 40,
             child: ListView(
@@ -222,14 +282,6 @@ class _PasswordsTabState extends State<PasswordsTab> {
                   label: s.all,
                   selected: _selectedFolderFilter == null,
                   onTap: () => setState(() => _selectedFolderFilter = null),
-                ),
-                const SizedBox(width: 8),
-                AiFilterChip(
-                  label: s.unfiled,
-                  icon: Icons.folder_off_outlined,
-                  selected: _selectedFolderFilter == '__unfiled__',
-                  onTap: () =>
-                      setState(() => _selectedFolderFilter = '__unfiled__'),
                 ),
                 ...ctrl.passwordFolders.map(
                   (f) => Padding(
@@ -341,16 +393,16 @@ class _PasswordsTabState extends State<PasswordsTab> {
                         }
 
                         final entry = row.entry!;
+                        final isRevealed = _revealedEntryIds.contains(entry.id);
                         return _PasswordCard(
                           entry: entry,
                           folderName: _folderName(entry.folderId),
                           categoryLabel: s.categoryLabelFor(entry.category),
+                          isRevealed: isRevealed,
                           onTap: () => _openEditor(existing: entry),
+                          onToggleReveal: () => _toggleRevealEntry(entry),
                           onCopyUser: () async {
-                            await ctrl.copySensitive(
-                              entry.username,
-                              sensitive: false,
-                            );
+                            await ctrl.copySensitive(entry.username);
                             if (!context.mounted) return;
                             ScaffoldMessenger.of(context).showSnackBar(
                               SnackBar(content: Text(s.usernameCopied)),
@@ -374,6 +426,7 @@ class _PasswordsTabState extends State<PasswordsTab> {
                               case 'pin':
                                 await ctrl.togglePinPassword(entry.id);
                               case 'delete':
+                                _hideEntry(entry.id);
                                 await ctrl.softDeletePassword(entry.id);
                                 if (!context.mounted) return;
                                 ScaffoldMessenger.of(context).showSnackBar(
@@ -423,17 +476,21 @@ class _CategoryChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = context.aiColors;
     return ChoiceChip(
-      label: Text(label),
+      label: Text(
+        label,
+        style: TextStyle(
+          fontSize: 12,
+          fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+          color: selected ? c.cyan : c.textSecondary,
+        ),
+      ),
       selected: selected,
       onSelected: (_) => onTap(),
       visualDensity: VisualDensity.compact,
       backgroundColor: c.surface,
-      selectedColor: c.purple.withValues(alpha: 0.22),
-      side: BorderSide(color: selected ? c.purple : c.border),
-      labelStyle: TextStyle(
-        color: selected ? c.textPrimary : c.textSecondary,
-        fontSize: 11.5,
-        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+      selectedColor: c.cyan.withValues(alpha: 0.14),
+      side: BorderSide(
+        color: selected ? c.cyan.withValues(alpha: 0.7) : c.border,
       ),
       showCheckmark: false,
     );
@@ -445,16 +502,20 @@ class _PasswordCard extends StatelessWidget {
     required this.entry,
     required this.folderName,
     required this.categoryLabel,
+    required this.isRevealed,
     required this.onTap,
+    required this.onToggleReveal,
     required this.onCopyUser,
     required this.onCopyPassword,
     required this.onMenuSelected,
   });
 
   final PasswordEntry entry;
-  final String folderName;
+  final String? folderName;
   final String categoryLabel;
+  final bool isRevealed;
   final VoidCallback onTap;
+  final VoidCallback onToggleReveal;
   final VoidCallback onCopyUser;
   final VoidCallback onCopyPassword;
   final ValueChanged<String> onMenuSelected;
@@ -474,112 +535,148 @@ class _PasswordCard extends StatelessWidget {
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.fromLTRB(12, 12, 4, 12),
-          child: Row(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              CategoryMonogramBadge(
-                title: entry.title,
-                category: entry.category,
-                size: 46,
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Row(
+              Row(
+                children: <Widget>[
+                  CategoryMonogramBadge(
+                    title: entry.title,
+                    category: entry.category,
+                    size: 46,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        Flexible(
-                          child: Text(
-                            entry.title,
+                        Row(
+                          children: <Widget>[
+                            Flexible(
+                              child: Text(
+                                entry.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: c.textPrimary,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                            if (entry.isFavorite) ...<Widget>[
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.star_rounded,
+                                size: 15,
+                                color: c.warning,
+                              ),
+                            ],
+                          ],
+                        ),
+                        if (entry.username.isNotEmpty) ...<Widget>[
+                          const SizedBox(height: 2),
+                          Text(
+                            isRevealed ? entry.username : '••••••••',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              color: c.textPrimary,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
+                              color: isRevealed
+                                  ? c.textPrimary
+                                  : c.textSecondary,
+                              fontSize: 12.5,
+                              letterSpacing: isRevealed ? 0 : 1.5,
                             ),
                           ),
-                        ),
-                        if (entry.isFavorite) ...<Widget>[
-                          const SizedBox(width: 4),
-                          Icon(Icons.star_rounded, size: 15, color: c.warning),
                         ],
+                        const SizedBox(height: 2),
+                        Text(
+                          isRevealed ? entry.password : '••••••••',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: isRevealed ? c.cyan : c.textSecondary,
+                            fontSize: 12,
+                            fontWeight: isRevealed
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            letterSpacing: isRevealed ? 0 : 1.5,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          children: <Widget>[
+                            if (folderName != null)
+                              _MiniTag(
+                                label: folderName!,
+                                icon: Icons.folder_outlined,
+                                color: c.blue,
+                              ),
+                            _MiniTag(label: categoryLabel, color: c.purple),
+                          ],
+                        ),
                       ],
                     ),
-                    if (entry.username.isNotEmpty) ...<Widget>[
-                      const SizedBox(height: 2),
-                      Text(
-                        entry.username,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: c.textSecondary,
-                          fontSize: 12.5,
+                  ),
+                  IconButton(
+                    tooltip: isRevealed
+                        ? (s?.hideCredentials ?? 'Hide login details')
+                        : (s?.showCredentials ?? 'Show login details'),
+                    icon: Icon(
+                      isRevealed
+                          ? Icons.visibility_off_outlined
+                          : Icons.visibility_outlined,
+                      size: 20,
+                      color: isRevealed ? c.cyan : c.textSecondary,
+                    ),
+                    onPressed: onToggleReveal,
+                  ),
+                  IconButton(
+                    tooltip: s?.copyPassword ?? 'Copy Password',
+                    icon: Icon(Icons.copy_rounded, size: 20, color: c.cyan),
+                    onPressed: onCopyPassword,
+                  ),
+                  PopupMenuButton<String>(
+                    onSelected: onMenuSelected,
+                    icon: Icon(Icons.more_vert_rounded, color: c.textSecondary),
+                    itemBuilder: (_) => <PopupMenuEntry<String>>[
+                      if (entry.username.isNotEmpty)
+                        PopupMenuItem<String>(
+                          value: 'copy_user',
+                          onTap: onCopyUser,
+                          child: Text(s?.copyUsername ?? 'Copy Username'),
+                        ),
+                      PopupMenuItem<String>(
+                        value: 'rename',
+                        child: Text(s?.rename ?? 'Rename'),
+                      ),
+                      PopupMenuItem<String>(
+                        value: 'move',
+                        child: Text(s?.moveToFolder ?? 'Move to Folder'),
+                      ),
+                      PopupMenuItem<String>(
+                        value: 'edit',
+                        child: Text(s?.edit ?? 'Edit'),
+                      ),
+                      PopupMenuItem<String>(
+                        value: 'pin',
+                        child: Text(
+                          entry.isFavorite
+                              ? (s?.unpin ?? 'Unpin')
+                              : (s?.pin ?? 'Pin'),
+                        ),
+                      ),
+                      const PopupMenuDivider(),
+                      PopupMenuItem<String>(
+                        value: 'delete',
+                        child: Text(
+                          s?.deleteToBin ?? 'Delete to Bin',
+                          style: TextStyle(color: c.danger),
                         ),
                       ),
                     ],
-                    const SizedBox(height: 6),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: <Widget>[
-                        _MiniTag(
-                          label: folderName,
-                          icon: Icons.folder_outlined,
-                          color: c.blue,
-                        ),
-                        _MiniTag(label: categoryLabel, color: c.purple),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-              if (entry.username.isNotEmpty)
-                IconButton(
-                  tooltip: s?.copyUsername ?? 'Copy Username',
-                  icon: Icon(
-                    Icons.person_outline_rounded,
-                    size: 20,
-                    color: c.textSecondary,
-                  ),
-                  onPressed: onCopyUser,
-                ),
-              IconButton(
-                tooltip: s?.copyPassword ?? 'Copy Password',
-                icon: Icon(Icons.copy_rounded, size: 20, color: c.cyan),
-                onPressed: onCopyPassword,
-              ),
-              PopupMenuButton<String>(
-                onSelected: onMenuSelected,
-                icon: Icon(Icons.more_vert_rounded, color: c.textSecondary),
-                itemBuilder: (_) => <PopupMenuEntry<String>>[
-                  PopupMenuItem<String>(
-                    value: 'rename',
-                    child: Text(s?.rename ?? 'Rename'),
-                  ),
-                  PopupMenuItem<String>(
-                    value: 'move',
-                    child: Text(s?.moveToFolder ?? 'Move to Folder'),
-                  ),
-                  PopupMenuItem<String>(
-                    value: 'edit',
-                    child: Text(s?.edit ?? 'Edit'),
-                  ),
-                  PopupMenuItem<String>(
-                    value: 'pin',
-                    child: Text(
-                      entry.isFavorite
-                          ? (s?.unpin ?? 'Unpin')
-                          : (s?.pin ?? 'Pin'),
-                    ),
-                  ),
-                  const PopupMenuDivider(),
-                  PopupMenuItem<String>(
-                    value: 'delete',
-                    child: Text(
-                      s?.deleteToBin ?? 'Delete to Bin',
-                      style: TextStyle(color: c.danger),
-                    ),
                   ),
                 ],
               ),

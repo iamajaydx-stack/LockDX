@@ -10,7 +10,7 @@ import '../i18n/app_strings.dart';
 import '../models/vault_models.dart';
 import '../services/crypto_service.dart';
 import '../services/google_drive_service.dart';
-import '../services/password_generator_service.dart';
+import '../services/preview_cache_service.dart';
 import '../services/security_service.dart';
 import '../services/sync_policy.dart';
 import '../services/vault_storage_service.dart';
@@ -36,14 +36,14 @@ class VaultController extends ChangeNotifier {
     CryptoService? cryptoService,
     SecurityService? securityService,
     GoogleDriveService? driveService,
-    PasswordGeneratorService? generatorService,
+    PreviewCacheService? previewCacheService,
     Connectivity? connectivity,
   }) : _bootFlags = initialBootFlags,
        _storage = storageService ?? VaultStorageService(),
        _crypto = cryptoService ?? CryptoService(),
        _security = securityService ?? SecurityService(),
        _drive = driveService ?? GoogleDriveService(),
-       _generator = generatorService ?? PasswordGeneratorService(),
+       _previewCache = previewCacheService ?? PreviewCacheService(),
        _connectivity = connectivity ?? Connectivity() {
     _gate = _bootFlags.isVaultSetup
         ? AppAuthGate.locked
@@ -56,7 +56,7 @@ class VaultController extends ChangeNotifier {
   final CryptoService _crypto;
   final SecurityService _security;
   final GoogleDriveService _drive;
-  final PasswordGeneratorService _generator;
+  final PreviewCacheService _previewCache;
   final Connectivity _connectivity;
   final SyncDebouncer _debouncer = SyncDebouncer();
 
@@ -127,7 +127,9 @@ class VaultController extends ChangeNotifier {
   List<({String? id, String name})> get allDriveBreadcrumbs =>
       List<({String? id, String name})>.unmodifiable(_allDriveBreadcrumbs);
 
-  PasswordGeneratorService get generator => _generator;
+  final Set<String> _canceledTransfers = <String>{};
+
+  PreviewCacheService get previewCache => _previewCache;
   CryptoService get crypto => _crypto;
   SecurityService get security => _security;
   VaultStorageService get storage => _storage;
@@ -1591,12 +1593,6 @@ class VaultController extends ChangeNotifier {
     await _storage.saveBootFlags(_bootFlags);
   }
 
-  Future<void> setClipboardClearSeconds(int seconds) async {
-    _bootFlags = _bootFlags.copyWith(clipboardClearSeconds: seconds);
-    notifyListeners();
-    await _storage.saveBootFlags(_bootFlags);
-  }
-
   Future<void> setScreenshotBlock(bool enabled) async {
     _bootFlags = _bootFlags.copyWith(screenshotBlockEnabled: enabled);
     notifyListeners();
@@ -1670,32 +1666,260 @@ class VaultController extends ChangeNotifier {
     }
   }
 
-  Future<void> copySensitive(String value, {bool sensitive = true}) async {
-    await _security.copyToClipboard(
-      value,
-      clearAfterSeconds: _bootFlags.clipboardClearSeconds,
-      sensitive: sensitive,
+  Future<void> copySensitive(String value) async {
+    await _security.copyToClipboard(value);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Preview Cache (lockdx_cache/, 200 MB LRU), MediaStore Downloads & authuser URL
+  // ---------------------------------------------------------------------------
+
+  Future<int> getPreviewCacheSizeBytes() => _previewCache.getCacheSizeBytes();
+
+  Future<void> clearPreviewCache() async {
+    await _previewCache.clearCache();
+    notifyListeners();
+  }
+
+  void cancelDriveTransfer(String transferKey) {
+    _canceledTransfers.add(transferKey);
+    _transferProgress.remove(transferKey);
+    _transferIsUpload.remove(transferKey);
+    notifyListeners();
+  }
+
+  String buildDriveAuthUserUrl({
+    String? webViewLink,
+    String? fileId,
+    bool isFolder = false,
+  }) {
+    return PreviewCacheService.buildDriveAuthUserUrl(
+      webViewLink: webViewLink,
+      fileId: fileId,
+      isFolder: isFolder,
+      userEmail: googleEmail,
     );
   }
 
-  Future<void> wipeLocalVault() async {
-    _debouncer.cancel();
-    _crypto.wipeKey(_dek);
-    _dek = null;
-    _manifest = null;
-    _passwords = <PasswordEntry>[];
-    _passwordFolders = <VaultFolder>[];
-    _vaultFolders = <VaultFolder>[];
-    _mediaItems = <VaultMediaItem>[];
-    _allDriveItems = <DriveBrowserItem>[];
-    _allDriveError = null;
-    _lastDriveError = null;
-    await _security.wipeAllKeystoreSecrets();
-    await _storage.wipeAllLocalVaultData();
-    await _drive.signOut();
-    _bootFlags = const BootFlags();
-    _gate = AppAuthGate.needsSetup;
+  /// Ensures a Drive file (or Google Workspace Doc/Sheet/Slide exported as PDF)
+  /// is present in `lockdx_cache/`, returning the local `File` and effective name/mime.
+  Future<
+    ({
+      File? file,
+      String fileName,
+      String mimeType,
+      String? error,
+      bool canceled,
+    })
+  >
+  prepareDrivePreviewFile({
+    required String transferKey,
+    required String driveFileId,
+    required String originalName,
+    required String originalMimeType,
+    bool useReadOnlyToken = false,
+    int expectedBytes = 0,
+  }) async {
+    final effectiveName = PreviewCacheService.resolveDisplayFileName(
+      name: originalName,
+      mimeType: originalMimeType,
+    );
+    final effectiveMime = PreviewCacheService.resolveEffectiveMimeType(
+      name: originalName,
+      mimeType: originalMimeType,
+    );
+
+    final cached = await _previewCache.findValidCachedFile(
+      cacheKey: driveFileId,
+      fileName: effectiveName,
+    );
+    if (cached != null) {
+      return (
+        file: cached,
+        fileName: effectiveName,
+        mimeType: effectiveMime,
+        error: null,
+        canceled: false,
+      );
+    }
+
+    _canceledTransfers.remove(transferKey);
+    _transferProgress[transferKey] = 0.01;
+    _transferIsUpload[transferKey] = false;
     notifyListeners();
+
+    try {
+      final dest = await _previewCache.cacheFileFor(
+        cacheKey: driveFileId,
+        fileName: effectiveName,
+      );
+      final downloaded = await _drive.downloadOrExportToFile(
+        driveFileId: driveFileId,
+        mimeType: originalMimeType,
+        destinationFile: dest,
+        useReadOnlyToken: useReadOnlyToken,
+        expectedBytes: expectedBytes,
+        isCanceled: () => _canceledTransfers.contains(transferKey),
+        onProgress: (p) {
+          if (_canceledTransfers.contains(transferKey)) return;
+          _transferProgress[transferKey] = p;
+          notifyListeners();
+        },
+      );
+      unawaited(_previewCache.trimCacheLru());
+      return (
+        file: downloaded,
+        fileName: effectiveName,
+        mimeType: effectiveMime,
+        error: null,
+        canceled: false,
+      );
+    } on GoogleDriveAuthException catch (e) {
+      return (
+        file: null,
+        fileName: effectiveName,
+        mimeType: effectiveMime,
+        error: e.isCanceled ? null : e.message,
+        canceled: e.isCanceled,
+      );
+    } catch (e) {
+      return (
+        file: null,
+        fileName: effectiveName,
+        mimeType: effectiveMime,
+        error: e.toString(),
+        canceled: false,
+      );
+    } finally {
+      _canceledTransfers.remove(transferKey);
+      _transferProgress.remove(transferKey);
+      _transferIsUpload.remove(transferKey);
+      notifyListeners();
+    }
+  }
+
+  /// Copies an already-local file into public Android `Downloads`.
+  Future<
+    ({
+      bool success,
+      String? displayName,
+      String? path,
+      String? uri,
+      String? error,
+    })
+  >
+  saveLocalFileToPublicDownloads({
+    required String sourcePath,
+    required String fileName,
+    required String mimeType,
+  }) async {
+    final saved = await _security.saveFileToPublicDownloads(
+      sourcePath: sourcePath,
+      fileName: fileName,
+      mimeType: mimeType,
+    );
+    if (saved == null) {
+      return (
+        success: false,
+        displayName: null,
+        path: null,
+        uri: null,
+        error: strings.downloadFailed,
+      );
+    }
+    return (
+      success: true,
+      displayName: saved['displayName'] ?? fileName,
+      path: saved['path'],
+      uri: saved['uri'],
+      error: null,
+    );
+  }
+
+  /// Streams a Drive file via OAuth Bearer token into temp cache, then saves it
+  /// directly into the public Android `Downloads` folder (`MediaStore.Downloads`).
+  Future<
+    ({
+      bool success,
+      String? displayName,
+      String? localCachePath,
+      String? path,
+      String? uri,
+      String? error,
+      bool canceled,
+    })
+  >
+  saveDriveFileToPublicDownloads({
+    required String transferKey,
+    required String driveFileId,
+    required String originalName,
+    required String originalMimeType,
+    String? existingLocalPath,
+    bool useReadOnlyToken = false,
+    int expectedBytes = 0,
+  }) async {
+    final effectiveName = PreviewCacheService.resolveDisplayFileName(
+      name: originalName,
+      mimeType: originalMimeType,
+    );
+    final effectiveMime = PreviewCacheService.resolveEffectiveMimeType(
+      name: originalName,
+      mimeType: originalMimeType,
+    );
+
+    String? sourcePath;
+    if (existingLocalPath != null &&
+        existingLocalPath.isNotEmpty &&
+        await File(existingLocalPath).exists()) {
+      sourcePath = existingLocalPath;
+    } else {
+      final prep = await prepareDrivePreviewFile(
+        transferKey: transferKey,
+        driveFileId: driveFileId,
+        originalName: originalName,
+        originalMimeType: originalMimeType,
+        useReadOnlyToken: useReadOnlyToken,
+        expectedBytes: expectedBytes,
+      );
+      if (prep.canceled) {
+        return (
+          success: false,
+          displayName: null,
+          localCachePath: null,
+          path: null,
+          uri: null,
+          error: null,
+          canceled: true,
+        );
+      }
+      if (prep.file == null) {
+        return (
+          success: false,
+          displayName: null,
+          localCachePath: null,
+          path: null,
+          uri: null,
+          error: prep.error ?? strings.downloadFailed,
+          canceled: false,
+        );
+      }
+      sourcePath = prep.file!.path;
+    }
+
+    final saved = await saveLocalFileToPublicDownloads(
+      sourcePath: sourcePath,
+      fileName: effectiveName,
+      mimeType: effectiveMime,
+    );
+    return (
+      success: saved.success,
+      displayName: saved.displayName,
+      localCachePath: sourcePath,
+      path: saved.path,
+      uri: saved.uri,
+      error: saved.error,
+      canceled: false,
+    );
   }
 
   @override

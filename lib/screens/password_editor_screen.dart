@@ -5,7 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../controllers/vault_controller.dart';
 import '../models/vault_models.dart';
-import '../services/password_generator_service.dart';
+import '../services/password_strength_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ai_mix_widgets.dart';
 import '../widgets/password_reveal_dialog.dart';
@@ -15,13 +15,11 @@ class PasswordEditorScreen extends StatefulWidget {
     super.key,
     required this.controller,
     this.existing,
-    this.initialPassword,
     this.initialFolderId,
   });
 
   final VaultController controller;
   final PasswordEntry? existing;
-  final String? initialPassword;
   final String? initialFolderId;
 
   @override
@@ -42,12 +40,18 @@ class _PasswordEditorScreenState extends State<PasswordEditorScreen>
   late PasswordCategory _category;
   String? _folderId;
   bool _isFavorite = false;
-  bool _obscurePassword = true;
+
+  /// Linked visibility flag: for existing saved entries, BOTH Username/Email
+  /// and Password stay masked (`obscureText: true`, `readOnly: true`) until the
+  /// user verifies their Master Password. Saves preserve the original encrypted
+  /// values untouched if the user never unhid them.
+  bool _obscureCredentials = true;
   bool _isVerifiedReveal = false;
   Timer? _autoHideTimer;
   String? _error;
 
   bool get _isEditingExisting => widget.existing != null;
+  bool get _maskExistingFields => _isEditingExisting && _obscureCredentials;
 
   @override
   void initState() {
@@ -57,20 +61,20 @@ class _PasswordEditorScreenState extends State<PasswordEditorScreen>
     _titleCtrl = TextEditingController(text: e?.title ?? '');
     _urlCtrl = TextEditingController(text: e?.url ?? '');
     _userCtrl = TextEditingController(text: e?.username ?? '');
-    _passCtrl = TextEditingController(
-      text: e?.password ?? widget.initialPassword ?? '',
-    );
+    _passCtrl = TextEditingController(text: e?.password ?? '');
     _notesCtrl = TextEditingController(text: e?.notes ?? '');
     _category = e?.category ?? PasswordCategory.other;
     _folderId = e?.folderId ?? widget.initialFolderId;
     _isFavorite = e?.isFavorite ?? false;
+    // New unsaved entries allow direct typo checks via Eye toggle.
+    _obscureCredentials = _isEditingExisting;
   }
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive) {
-      _hidePasswordImmediately();
+      _hideCredentialsImmediately();
     }
   }
 
@@ -86,31 +90,32 @@ class _PasswordEditorScreenState extends State<PasswordEditorScreen>
     super.dispose();
   }
 
-  void _hidePasswordImmediately() {
+  void _hideCredentialsImmediately() {
     _autoHideTimer?.cancel();
     _autoHideTimer = null;
-    if (mounted && (!_obscurePassword || _isVerifiedReveal)) {
+    if (mounted && (!_obscureCredentials || _isVerifiedReveal)) {
       setState(() {
-        _obscurePassword = true;
+        _obscureCredentials = true;
         _isVerifiedReveal = false;
       });
     }
   }
 
-  Future<void> _togglePasswordVisibility() async {
-    // When creating a brand-new unsaved password, allow direct toggle for typo checks.
+  Future<void> _toggleCredentialsVisibility() async {
+    // Brand-new unsaved password entry: toggle directly for typo checks.
     if (!_isEditingExisting) {
-      setState(() => _obscurePassword = !_obscurePassword);
+      setState(() => _obscureCredentials = !_obscureCredentials);
       return;
     }
 
-    // Already revealed? Hide immediately.
-    if (!_obscurePassword) {
-      _hidePasswordImmediately();
+    // Already revealed? Hide both immediately.
+    if (!_obscureCredentials) {
+      _hideCredentialsImmediately();
       return;
     }
 
-    // Existing saved password: require app-open Master Password verification!
+    // Existing saved entry: require app-open Master Password verification once
+    // to unhide BOTH Username/Email and Password together.
     final verified = await showMasterPasswordRevealDialog(
       context,
       widget.controller,
@@ -119,16 +124,23 @@ class _PasswordEditorScreenState extends State<PasswordEditorScreen>
 
     _autoHideTimer?.cancel();
     setState(() {
-      _obscurePassword = false;
+      _obscureCredentials = false;
       _isVerifiedReveal = true;
     });
-    _autoHideTimer = Timer(autoHideDuration, _hidePasswordImmediately);
+    _autoHideTimer = Timer(autoHideDuration, _hideCredentialsImmediately);
   }
 
   Future<void> _save() async {
     final s = widget.controller.strings;
     final title = _titleCtrl.text.trim();
-    final password = _passCtrl.text;
+    // If editing an existing entry without unhiding, strictly preserve the
+    // original encrypted Username/Email and Password verbatim.
+    final username = _maskExistingFields
+        ? widget.existing!.username
+        : _userCtrl.text.trim();
+    final password = _maskExistingFields
+        ? widget.existing!.password
+        : _passCtrl.text;
 
     if (title.isEmpty) {
       setState(() => _error = s.entryNameRequired);
@@ -146,7 +158,7 @@ class _PasswordEditorScreenState extends State<PasswordEditorScreen>
             id: _uuid.v4(),
             title: title,
             url: _urlCtrl.text.trim(),
-            username: _userCtrl.text.trim(),
+            username: username,
             password: password,
             notes: _notesCtrl.text.trim(),
             folderId: _folderId,
@@ -158,7 +170,7 @@ class _PasswordEditorScreenState extends State<PasswordEditorScreen>
         : existing.copyWith(
             title: title,
             url: _urlCtrl.text.trim(),
-            username: _userCtrl.text.trim(),
+            username: username,
             password: password,
             notes: _notesCtrl.text.trim(),
             folderId: _folderId,
@@ -173,18 +185,6 @@ class _PasswordEditorScreenState extends State<PasswordEditorScreen>
       await widget.controller.updatePassword(entry);
     }
     if (mounted) Navigator.of(context).pop(true);
-  }
-
-  void _quickGenerate() {
-    final generated = widget.controller.generator.generate(
-      const PasswordGeneratorOptions(length: 20),
-    );
-    setState(() {
-      _passCtrl.text = generated;
-      if (!_isEditingExisting) {
-        _obscurePassword = false;
-      }
-    });
   }
 
   String _strengthLabel(PasswordStrengthLevel level) {
@@ -208,9 +208,7 @@ class _PasswordEditorScreenState extends State<PasswordEditorScreen>
     final c = context.aiColors;
     final s = widget.controller.strings;
     final folders = widget.controller.passwordFolders;
-    final strength = widget.controller.generator.estimateStrength(
-      _passCtrl.text,
-    );
+    final strength = PasswordStrengthEstimator.estimate(_passCtrl.text);
     final validFolderId = folders.any((f) => f.id == _folderId)
         ? _folderId
         : null;
@@ -277,16 +275,32 @@ class _PasswordEditorScreenState extends State<PasswordEditorScreen>
               const SizedBox(height: 12),
               TextField(
                 controller: _userCtrl,
+                obscureText: _maskExistingFields,
+                readOnly: _maskExistingFields,
                 textInputAction: TextInputAction.next,
                 decoration: InputDecoration(
                   labelText: s.usernameLabel,
                   prefixIcon: const Icon(Icons.person_outline_rounded),
+                  suffixIcon: _isEditingExisting
+                      ? IconButton(
+                          tooltip: _obscureCredentials
+                              ? s.showCredentials
+                              : s.hideCredentials,
+                          icon: Icon(
+                            _obscureCredentials
+                                ? Icons.visibility_outlined
+                                : Icons.visibility_off_outlined,
+                          ),
+                          onPressed: _toggleCredentialsVisibility,
+                        )
+                      : null,
                 ),
               ),
               const SizedBox(height: 12),
               TextField(
                 controller: _passCtrl,
-                obscureText: _obscurePassword,
+                obscureText: _obscureCredentials,
+                readOnly: _maskExistingFields,
                 onChanged: (_) => setState(() {}),
                 decoration: InputDecoration(
                   labelText: s.passwordLabel,
@@ -294,26 +308,16 @@ class _PasswordEditorScreenState extends State<PasswordEditorScreen>
                   helperText: _isEditingExisting && _isVerifiedReveal
                       ? s.autoHideNote
                       : null,
-                  suffixIcon: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: <Widget>[
-                      IconButton(
-                        tooltip: s.generate,
-                        icon: Icon(Icons.auto_awesome_rounded, color: c.cyan),
-                        onPressed: _quickGenerate,
-                      ),
-                      IconButton(
-                        tooltip: _obscurePassword
-                            ? s.showPassword
-                            : s.hidePassword,
-                        icon: Icon(
-                          _obscurePassword
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                        ),
-                        onPressed: _togglePasswordVisibility,
-                      ),
-                    ],
+                  suffixIcon: IconButton(
+                    tooltip: _obscureCredentials
+                        ? s.showPassword
+                        : s.hidePassword,
+                    icon: Icon(
+                      _obscureCredentials
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                    onPressed: _toggleCredentialsVisibility,
                   ),
                 ),
               ),
@@ -347,13 +351,13 @@ class _PasswordEditorScreenState extends State<PasswordEditorScreen>
               DropdownButtonFormField<String?>(
                 initialValue: validFolderId,
                 decoration: InputDecoration(
-                  labelText: s.folderLabel,
+                  labelText: s.folderOptionalLabel,
                   prefixIcon: const Icon(Icons.folder_outlined),
                 ),
                 items: <DropdownMenuItem<String?>>[
                   DropdownMenuItem<String?>(
                     value: null,
-                    child: Text(s.unfiled),
+                    child: Text(s.noFolderOption),
                   ),
                   ...folders.map(
                     (f) => DropdownMenuItem<String?>(

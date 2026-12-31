@@ -1,7 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../models/vault_models.dart';
-import '../services/password_generator_service.dart';
+import '../services/password_strength_service.dart';
 import '../theme/app_theme.dart';
 
 /// Gradient wordmark (`LockDX`) using ShaderMask — zero blur layers, GPU-light.

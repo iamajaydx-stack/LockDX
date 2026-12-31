@@ -674,7 +674,6 @@ class BootFlags {
     this.themeMode = AppThemeModePref.dark,
     this.language = AppLanguage.en,
     this.autoLockSeconds = 60,
-    this.clipboardClearSeconds = 30,
     this.screenshotBlockEnabled = false,
     this.wifiOnlyMediaUploads = true,
     this.googleEmail,
@@ -693,9 +692,6 @@ class BootFlags {
 
   /// `0` means lock immediately on background.
   final int autoLockSeconds;
-
-  /// `0` means off.
-  final int clipboardClearSeconds;
   final bool screenshotBlockEnabled;
   final bool wifiOnlyMediaUploads;
   final String? googleEmail;
@@ -723,7 +719,6 @@ class BootFlags {
     AppThemeModePref? themeMode,
     AppLanguage? language,
     int? autoLockSeconds,
-    int? clipboardClearSeconds,
     bool? screenshotBlockEnabled,
     bool? wifiOnlyMediaUploads,
     Object? googleEmail = _sentinel,
@@ -740,8 +735,6 @@ class BootFlags {
       themeMode: themeMode ?? this.themeMode,
       language: language ?? this.language,
       autoLockSeconds: autoLockSeconds ?? this.autoLockSeconds,
-      clipboardClearSeconds:
-          clipboardClearSeconds ?? this.clipboardClearSeconds,
       screenshotBlockEnabled:
           screenshotBlockEnabled ?? this.screenshotBlockEnabled,
       wifiOnlyMediaUploads: wifiOnlyMediaUploads ?? this.wifiOnlyMediaUploads,

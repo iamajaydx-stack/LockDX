@@ -4,7 +4,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 
 /// Manages Android `FLAG_SECURE`, Keystore-backed session DEK storage
-/// (for App Lock OFF mode), signing SHA-1 diagnostics, and auto-clearing clipboard.
+/// (for App Lock OFF mode), signing SHA-1 diagnostics, plain clipboard copy,
+/// and MediaStore Downloads saving via the native MethodChannel.
 class SecurityService {
   SecurityService({FlutterSecureStorage? secureStorage})
     : _secureStorage =
@@ -23,8 +24,6 @@ class SecurityService {
   static const String _sessionDekKey = 'lockdx_session_dek';
 
   final FlutterSecureStorage _secureStorage;
-  Timer? _clipboardTimer;
-  String? _lastCopiedValue;
 
   Future<void> setFlagSecure(bool enabled) async {
     try {
@@ -48,6 +47,36 @@ class SecurityService {
     }
   }
 
+  /// Copies [sourcePath] into the public Android `Downloads` folder using
+  /// `MediaStore.Downloads` on API 29+ (safe fallback on API 24-28).
+  /// Returns a map with `uri`, `path`, and `displayName` on success, or `null`.
+  Future<Map<String, String>?> saveFileToPublicDownloads({
+    required String sourcePath,
+    required String fileName,
+    required String mimeType,
+  }) async {
+    try {
+      final res = await _channel.invokeMapMethod<String, dynamic>(
+        'saveToDownloads',
+        <String, dynamic>{
+          'sourcePath': sourcePath,
+          'fileName': fileName,
+          'mimeType': mimeType,
+        },
+      );
+      if (res == null) return null;
+      return <String, String>{
+        'uri': (res['uri'] as String?) ?? '',
+        'path': (res['path'] as String?) ?? '',
+        'displayName': (res['displayName'] as String?) ?? fileName,
+      };
+    } on PlatformException {
+      return null;
+    } on MissingPluginException {
+      return null;
+    }
+  }
+
   Future<void> saveSessionDek(String encodedDek) async {
     await _secureStorage.write(key: _sessionDekKey, value: encodedDek);
   }
@@ -68,45 +97,9 @@ class SecurityService {
     }
   }
 
-  Future<void> wipeAllKeystoreSecrets() async {
-    await wipeSessionDek();
-  }
-
-  Future<void> copyToClipboard(
-    String value, {
-    required int clearAfterSeconds,
-    bool sensitive = true,
-  }) async {
-    _clipboardTimer?.cancel();
-    _clipboardTimer = null;
-
+  Future<void> copyToClipboard(String value) async {
     await Clipboard.setData(ClipboardData(text: value));
-    if (!sensitive || clearAfterSeconds <= 0) {
-      _lastCopiedValue = null;
-      return;
-    }
-
-    _lastCopiedValue = value;
-    _clipboardTimer = Timer(Duration(seconds: clearAfterSeconds), () async {
-      final expected = _lastCopiedValue;
-      _lastCopiedValue = null;
-      _clipboardTimer = null;
-      if (expected == null) return;
-      try {
-        final current = await Clipboard.getData(Clipboard.kTextPlain);
-        // On Android 13+ background reads may return null; still clear if matching or null.
-        if (current?.text == expected || current?.text == null) {
-          await Clipboard.setData(const ClipboardData(text: ''));
-        }
-      } catch (_) {
-        // Ignore clipboard errors gracefully on restricted background states.
-      }
-    });
   }
 
-  void dispose() {
-    _clipboardTimer?.cancel();
-    _clipboardTimer = null;
-    _lastCopiedValue = null;
-  }
+  void dispose() {}
 }

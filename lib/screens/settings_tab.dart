@@ -8,10 +8,46 @@ import '../widgets/ai_mix_widgets.dart';
 import '../widgets/google_account_widgets.dart';
 import 'secondary_screens.dart';
 
-class SettingsTab extends StatelessWidget {
+class SettingsTab extends StatefulWidget {
   const SettingsTab({super.key, required this.controller});
 
   final VaultController controller;
+
+  @override
+  State<SettingsTab> createState() => _SettingsTabState();
+}
+
+class _SettingsTabState extends State<SettingsTab> {
+  int? _previewCacheBytes;
+  bool _clearingCache = false;
+
+  VaultController get controller => widget.controller;
+
+  @override
+  void initState() {
+    super.initState();
+    _refreshCacheSize();
+  }
+
+  Future<void> _refreshCacheSize() async {
+    final bytes = await controller.getPreviewCacheSizeBytes();
+    if (!mounted) return;
+    setState(() => _previewCacheBytes = bytes);
+  }
+
+  Future<void> _clearCache() async {
+    if (_clearingCache) return;
+    setState(() => _clearingCache = true);
+    await controller.clearPreviewCache();
+    if (!mounted) return;
+    setState(() {
+      _previewCacheBytes = 0;
+      _clearingCache = false;
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(controller.strings.previewCacheCleared)),
+    );
+  }
 
   String _formatLastSync(DateTime? dt) {
     final s = controller.strings;
@@ -117,12 +153,11 @@ class SettingsTab extends StatelessWidget {
                   currentPassword: currentCtrl.text,
                   newPassword: newCtrl.text,
                 );
+                if (!ctx.mounted) return;
                 if (err != null) {
                   setDialogState(() => error = err);
-                  return;
-                }
-                if (ctx.mounted) Navigator.of(ctx).pop();
-                if (context.mounted) {
+                } else {
+                  Navigator.of(ctx).pop();
                   ScaffoldMessenger.of(
                     context,
                   ).showSnackBar(SnackBar(content: Text(s.passwordChangedMsg)));
@@ -166,62 +201,15 @@ class SettingsTab extends StatelessWidget {
     if (chosen != null) await controller.setAutoLockSeconds(chosen);
   }
 
-  Future<void> _pickClipboardClear(BuildContext context) async {
-    final s = controller.strings;
-    const options = <int>[15, 30, 60, 0];
-    final chosen = await showDialog<int>(
-      context: context,
-      builder: (ctx) => SimpleDialog(
-        title: Text(s.clipboardAutoClear),
-        children: options
-            .map(
-              (sec) => SimpleDialogOption(
-                onPressed: () => Navigator.of(ctx).pop(sec),
-                child: Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: <Widget>[
-                    Text(s.clipboardClearLabel(sec)),
-                    if (controller.bootFlags.clipboardClearSeconds == sec)
-                      Icon(Icons.check_rounded, color: ctx.aiColors.cyan),
-                  ],
-                ),
-              ),
-            )
-            .toList(),
-      ),
-    );
-    if (chosen != null) await controller.setClipboardClearSeconds(chosen);
-  }
-
-  Future<void> _confirmWipe(BuildContext context) async {
-    final s = controller.strings;
-    final ok = await showDialog<bool>(
-      context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(s.wipeVault),
-        content: Text(s.wipeVaultWarning),
-        actions: <Widget>[
-          TextButton(
-            onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(s.cancel),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: ctx.aiColors.danger),
-            onPressed: () => Navigator.of(ctx).pop(true),
-            child: Text(s.delete),
-          ),
-        ],
-      ),
-    );
-    if (ok == true) await controller.wipeLocalVault();
-  }
-
   @override
   Widget build(BuildContext context) {
     final c = context.aiColors;
     final s = controller.strings;
     final flags = controller.bootFlags;
     final quota = controller.driveQuota;
+    final cacheLabel = _previewCacheBytes == null
+        ? '...'
+        : FileNameHelper.formatBytes(_previewCacheBytes!);
 
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
@@ -293,29 +281,10 @@ class SettingsTab extends StatelessWidget {
               ),
               const Divider(),
               ListTile(
-                leading: Icon(Icons.content_paste_off_rounded, color: c.purple),
-                title: Text(s.clipboardAutoClear),
-                trailing: Text(
-                  s.clipboardClearLabel(flags.clipboardClearSeconds),
-                  style: TextStyle(
-                    color: c.textSecondary,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                onTap: () => _pickClipboardClear(context),
-              ),
-              const Divider(),
-              ListTile(
                 leading: Icon(Icons.key_rounded, color: c.cyan),
                 title: Text(s.changeMasterPassword),
                 trailing: const Icon(Icons.chevron_right_rounded),
                 onTap: () => _showChangeMasterPasswordDialog(context),
-              ),
-              const Divider(),
-              ListTile(
-                leading: Icon(Icons.lock_rounded, color: c.warning),
-                title: Text(s.lockAppNow),
-                onTap: controller.lockVault,
               ),
             ],
           ),
@@ -351,6 +320,29 @@ class SettingsTab extends StatelessWidget {
                     builder: (_) => RecycleBinScreen(controller: controller),
                   ),
                 ),
+              ),
+              const Divider(),
+              ListTile(
+                leading: Icon(Icons.cleaning_services_outlined, color: c.cyan),
+                title: Text(s.clearPreviewCache),
+                subtitle: Text(
+                  s.previewCacheSubtitle(cacheLabel),
+                  style: TextStyle(color: c.textSecondary, fontSize: 12),
+                ),
+                trailing: _clearingCache
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Text(
+                        cacheLabel,
+                        style: TextStyle(
+                          color: c.textSecondary,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                onTap: _clearCache,
               ),
             ],
           ),
@@ -418,32 +410,16 @@ class SettingsTab extends StatelessWidget {
         const SizedBox(height: 18),
         _SectionHeader(title: s.sectionAbout),
         Card(
-          child: Column(
-            children: <Widget>[
-              ListTile(
-                leading: const DxBrandEmblem(size: 40),
-                title: const AiGradientText(
-                  'LockDX',
-                  style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18),
-                ),
-                subtitle: Text(
-                  s.aboutSubtitle,
-                  style: TextStyle(color: c.textSecondary, fontSize: 12),
-                ),
-              ),
-              const Divider(),
-              ListTile(
-                leading: Icon(Icons.restart_alt_rounded, color: c.danger),
-                title: Text(
-                  s.wipeVault,
-                  style: TextStyle(
-                    color: c.danger,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                onTap: () => _confirmWipe(context),
-              ),
-            ],
+          child: ListTile(
+            leading: const DxBrandEmblem(size: 40),
+            title: const AiGradientText(
+              'LockDX',
+              style: TextStyle(fontWeight: FontWeight.w900, fontSize: 18),
+            ),
+            subtitle: Text(
+              s.aboutSubtitle,
+              style: TextStyle(color: c.textSecondary, fontSize: 12),
+            ),
           ),
         ),
       ],

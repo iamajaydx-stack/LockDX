@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../controllers/vault_controller.dart';
 import '../models/vault_models.dart';
+import '../services/password_strength_service.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ai_mix_widgets.dart';
 
@@ -197,7 +198,7 @@ class _SetupScreenState extends State<SetupScreen> {
     final c = context.aiColors;
     final ctrl = widget.controller;
     final s = ctrl.strings;
-    final strength = ctrl.generator.estimateStrength(_passCtrl.text);
+    final strength = PasswordStrengthEstimator.estimate(_passCtrl.text);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,

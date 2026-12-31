@@ -29,7 +29,6 @@ class VaultStorageService {
   static const String _kThemeMode = 'theme_mode';
   static const String _kLanguage = 'language';
   static const String _kAutoLockSeconds = 'auto_lock_seconds';
-  static const String _kClipboardClearSeconds = 'clipboard_clear_seconds';
   static const String _kScreenshotBlock = 'screenshot_block_enabled';
   static const String _kWifiOnlyMedia = 'wifi_only_media_uploads';
   static const String _kGoogleEmail = 'google_email';
@@ -76,7 +75,6 @@ class VaultStorageService {
       themeMode: AppThemeModePref.fromString(prefs.getString(_kThemeMode)),
       language: AppLanguage.fromString(prefs.getString(_kLanguage)),
       autoLockSeconds: prefs.getInt(_kAutoLockSeconds) ?? 60,
-      clipboardClearSeconds: prefs.getInt(_kClipboardClearSeconds) ?? 30,
       screenshotBlockEnabled: prefs.getBool(_kScreenshotBlock) ?? false,
       wifiOnlyMediaUploads: prefs.getBool(_kWifiOnlyMedia) ?? true,
       googleEmail: prefs.getString(_kGoogleEmail),
@@ -97,7 +95,6 @@ class VaultStorageService {
       prefs.setString(_kThemeMode, flags.themeMode.name),
       prefs.setString(_kLanguage, flags.language.name),
       prefs.setInt(_kAutoLockSeconds, flags.autoLockSeconds),
-      prefs.setInt(_kClipboardClearSeconds, flags.clipboardClearSeconds),
       prefs.setBool(_kScreenshotBlock, flags.screenshotBlockEnabled),
       prefs.setBool(_kWifiOnlyMedia, flags.wifiOnlyMediaUploads),
       if (flags.googleEmail != null && flags.googleEmail!.isNotEmpty)

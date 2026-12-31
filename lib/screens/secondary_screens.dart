@@ -124,7 +124,7 @@ class _ManageFoldersScreenState extends State<ManageFoldersScreen> {
           ),
           FilledButton(
             onPressed: () => Navigator.of(ctx).pop(false),
-            child: Text(s.moveItemsToUnfiled),
+            child: Text(s.keepItemsSafely),
           ),
         ],
       ),
