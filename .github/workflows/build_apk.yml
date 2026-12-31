@@ -73,6 +73,7 @@ jobs:
           APK_NAME="LockDX-v${VERSION}.apk"
           cp build/app/outputs/flutter-apk/app-release.apk "build/app/outputs/flutter-apk/${APK_NAME}"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          "$APKSIGNER" verify --verbose "build/app/outputs/flutter-apk/${APK_NAME}"
           RAW_SHA1=$("$APKSIGNER" verify --print-certs "build/app/outputs/flutter-apk/${APK_NAME}" | grep "SHA-1 digest:" | head -n 1 | awk '{print $NF}')
           FORMATTED_SHA1=$(echo "$RAW_SHA1" | tr 'a-f' 'A-F' | sed 's/../&:/g;s/:$//')
           APK_SHA256=$(sha256sum "build/app/outputs/flutter-apk/${APK_NAME}" | awk '{print $1}')

@@ -340,8 +340,8 @@ class AppStrings {
   String get languageLabel => t('Language', 'भाषा');
   String get sectionAbout => t('About', 'परिचय');
   String get aboutSubtitle => t(
-    'LockDX v1.2.0 • Split-security Google Drive vault (AES-256-GCM passwords + unencrypted Drive media).',
-    'LockDX v1.2.0 • स्प्लिट-सिक्योरिटी Google Drive vault (AES-256-GCM पासवर्ड + सामान्य Drive मीडिया)।',
+    'LockDX v1.2.1 • Split-security Google Drive vault (AES-256-GCM passwords + unencrypted Drive media).',
+    'LockDX v1.2.1 • स्प्लिट-सिक्योरिटी Google Drive vault (AES-256-GCM पासवर्ड + सामान्य Drive मीडिया)।',
   );
   String get wipeVault =>
       t('Reset / Wipe Local Vault', 'लोकल Vault रीसेट करें');
