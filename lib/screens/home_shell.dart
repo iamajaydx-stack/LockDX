@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../controllers/vault_controller.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ai_mix_widgets.dart';
+import '../widgets/google_account_widgets.dart';
 import 'generator_tab.dart';
 import 'passwords_tab.dart';
 import 'settings_tab.dart';
@@ -29,11 +30,11 @@ class _HomeShellState extends State<HomeShell> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Row(
+        title: const Row(
           children: <Widget>[
-            const DxBrandEmblem(size: 30),
-            const SizedBox(width: 10),
-            const AiGradientText(
+            DxBrandEmblem(size: 30),
+            SizedBox(width: 10),
+            AiGradientText(
               'LockDX',
               style: TextStyle(
                 fontSize: 21,
@@ -51,8 +52,12 @@ class _HomeShellState extends State<HomeShell> {
                 : () async {
                     final res = await ctrl.syncNow(force: true);
                     if (!context.mounted) return;
-                    ScaffoldMessenger.of(context)
-                        .showSnackBar(SnackBar(content: Text(res.message)));
+                    if (!res.success && !res.skipped) {
+                      await showDriveErrorDialog(context, ctrl, res.message);
+                    } else {
+                      ScaffoldMessenger.of(context)
+                          .showSnackBar(SnackBar(content: Text(res.message)));
+                    }
                   },
             icon: ctrl.isSyncing
                 ? SizedBox(
@@ -64,10 +69,14 @@ class _HomeShellState extends State<HomeShell> {
                     ),
                   )
                 : Icon(
-                    ctrl.isDriveConnected
-                        ? Icons.cloud_done_outlined
-                        : Icons.cloud_off_outlined,
-                    color: ctrl.isDriveConnected ? c.success : c.textSecondary,
+                    ctrl.lastDriveError != null
+                        ? Icons.sync_problem_rounded
+                        : (ctrl.isDriveConnected
+                              ? Icons.cloud_done_outlined
+                              : Icons.cloud_off_outlined),
+                    color: ctrl.lastDriveError != null
+                        ? c.danger
+                        : (ctrl.isDriveConnected ? c.success : c.textSecondary),
                   ),
           ),
           ThemeToggleIconButton(
@@ -76,6 +85,7 @@ class _HomeShellState extends State<HomeShell> {
             onToggle: () =>
                 ctrl.toggleLightDarkTheme(Theme.of(context).brightness),
           ),
+          GoogleAccountAvatarButton(controller: ctrl),
           const SizedBox(width: 4),
         ],
       ),

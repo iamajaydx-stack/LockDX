@@ -104,11 +104,11 @@ jobs:
           - **APK SHA-256:** \`${SHA256}\`
 
           ### What's New in LockDX ${TAG}
-          - **Backup to Google Drive (No Login):** 1-tap encrypted \`.lockdx\` backup file saved via Android Share / Files directly into your Google Drive app — zero Cloud Console or OAuth needed.
-          - **Restore from Backup File:** Pick your \`.lockdx\` file from Drive or phone storage and enter your Master Password.
-          - **Google Sign-In Marked Optional (Advanced):** Never blocks beginners on OAuth setup; includes runtime APK SHA-1 & \`ApiException\` diagnostics.
-          - **Screenshots & Screen Recording Allowed by Default:** \`FLAG_SECURE\` is cleared by default in \`MainActivity.onCreate\`/\`onResume\`, and the \`Settings → Block Screenshots\` toggle defaults to OFF (turn ON anytime if you want extra privacy).
-          - **Aligned Android SDK/Toolchain:** \`compileSdk 36\`, \`targetSdk 36\`, \`minSdk 24\`, Java 17 across app & all plugins (including \`open_filex\`).
+          - **Top-Right Google Account Avatar & Sheet:** Gmail-style profile button in the AppBar with Drive storage quota bar, sync status, Sync Now, Switch Account, and Sign Out.
+          - **Master Password Reveal Gate & Keyboard-Safe Save:** Unhiding any already-saved password requires verifying your app-open Master Password (auto-hides after 30s or on leaving/backgrounding). Added AppBar checkmark Save action and keyboard padding.
+          - **Direct Google Drive Data & Optional All Drive Browser:** Auto-loads encrypted passwords from \`drive.appdata\` and \`LockDX Vault\` metadata tree with pull-to-refresh, honest Drive error cards + Retry, and an on-demand read-only **All Drive** browser (\`drive.readonly\` requested only when tapped).
+          - **Streamlined Security:** Strictly Master Password lock (removed Face Lock, CSV import, and no-login \`.lockdx\` backup/restore). Screenshots & screen recording remain allowed by default (\`Settings → Block Screenshots\` default OFF).
+          - **Aligned Android SDK/Toolchain:** \`compileSdk 36\`, \`targetSdk 36\`, \`minSdk 24\`, Java 17 across app & all plugins.
           EOF
           )
           if gh release view "$TAG" >/dev/null 2>&1; then

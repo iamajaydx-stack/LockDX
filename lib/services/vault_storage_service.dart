@@ -26,8 +26,6 @@ class VaultStorageService {
 
   static const String _kIsSetup = 'is_vault_setup';
   static const String _kAppLock = 'app_lock_enabled';
-  static const String _kFaceLock = 'face_lock_enabled';
-  static const String _kFaceAutoPrompt = 'face_auto_prompt';
   static const String _kThemeMode = 'theme_mode';
   static const String _kLanguage = 'language';
   static const String _kAutoLockSeconds = 'auto_lock_seconds';
@@ -35,6 +33,10 @@ class VaultStorageService {
   static const String _kScreenshotBlock = 'screenshot_block_enabled';
   static const String _kWifiOnlyMedia = 'wifi_only_media_uploads';
   static const String _kGoogleEmail = 'google_email';
+  static const String _kGoogleDisplayName = 'google_display_name';
+  static const String _kGooglePhotoUrl = 'google_photo_url';
+  static const String _kDriveQuotaUsed = 'drive_quota_used_bytes';
+  static const String _kDriveQuotaLimit = 'drive_quota_limit_bytes';
   static const String _kLastSyncedMs = 'last_synced_at_ms';
   static const String _kRootDriveFolderId = 'root_drive_folder_id';
 
@@ -71,8 +73,6 @@ class VaultStorageService {
     return BootFlags(
       isVaultSetup: prefs.getBool(_kIsSetup) ?? false,
       appLockEnabled: prefs.getBool(_kAppLock) ?? true,
-      faceLockEnabled: prefs.getBool(_kFaceLock) ?? false,
-      faceAutoPrompt: prefs.getBool(_kFaceAutoPrompt) ?? true,
       themeMode: AppThemeModePref.fromString(prefs.getString(_kThemeMode)),
       language: AppLanguage.fromString(prefs.getString(_kLanguage)),
       autoLockSeconds: prefs.getInt(_kAutoLockSeconds) ?? 60,
@@ -80,6 +80,10 @@ class VaultStorageService {
       screenshotBlockEnabled: prefs.getBool(_kScreenshotBlock) ?? false,
       wifiOnlyMediaUploads: prefs.getBool(_kWifiOnlyMedia) ?? true,
       googleEmail: prefs.getString(_kGoogleEmail),
+      googleDisplayName: prefs.getString(_kGoogleDisplayName),
+      googlePhotoUrl: prefs.getString(_kGooglePhotoUrl),
+      driveQuotaUsedBytes: prefs.getInt(_kDriveQuotaUsed),
+      driveQuotaLimitBytes: prefs.getInt(_kDriveQuotaLimit),
       lastSyncedAtMs: prefs.getInt(_kLastSyncedMs),
       rootDriveFolderId: prefs.getString(_kRootDriveFolderId),
     );
@@ -90,8 +94,6 @@ class VaultStorageService {
     await Future.wait<bool>(<Future<bool>>[
       prefs.setBool(_kIsSetup, flags.isVaultSetup),
       prefs.setBool(_kAppLock, flags.appLockEnabled),
-      prefs.setBool(_kFaceLock, flags.faceLockEnabled),
-      prefs.setBool(_kFaceAutoPrompt, flags.faceAutoPrompt),
       prefs.setString(_kThemeMode, flags.themeMode.name),
       prefs.setString(_kLanguage, flags.language.name),
       prefs.setInt(_kAutoLockSeconds, flags.autoLockSeconds),
@@ -102,6 +104,23 @@ class VaultStorageService {
         prefs.setString(_kGoogleEmail, flags.googleEmail!)
       else
         prefs.remove(_kGoogleEmail),
+      if (flags.googleDisplayName != null &&
+          flags.googleDisplayName!.isNotEmpty)
+        prefs.setString(_kGoogleDisplayName, flags.googleDisplayName!)
+      else
+        prefs.remove(_kGoogleDisplayName),
+      if (flags.googlePhotoUrl != null && flags.googlePhotoUrl!.isNotEmpty)
+        prefs.setString(_kGooglePhotoUrl, flags.googlePhotoUrl!)
+      else
+        prefs.remove(_kGooglePhotoUrl),
+      if (flags.driveQuotaUsedBytes != null)
+        prefs.setInt(_kDriveQuotaUsed, flags.driveQuotaUsedBytes!)
+      else
+        prefs.remove(_kDriveQuotaUsed),
+      if (flags.driveQuotaLimitBytes != null)
+        prefs.setInt(_kDriveQuotaLimit, flags.driveQuotaLimitBytes!)
+      else
+        prefs.remove(_kDriveQuotaLimit),
       if (flags.lastSyncedAtMs != null)
         prefs.setInt(_kLastSyncedMs, flags.lastSyncedAtMs!)
       else

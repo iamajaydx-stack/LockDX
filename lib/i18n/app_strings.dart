@@ -1,7 +1,7 @@
 import '../models/vault_models.dart';
 
 /// Centralized English & Hindi (Devanagari) UI strings for LockDX.
-/// Strictly Face Lock + Master Password terminology (zero fingerprint labels).
+/// Strictly Master Password lock (no biometric/face/fingerprint, no CSV, no .lockdx backup).
 class AppStrings {
   const AppStrings(this.language);
 
@@ -33,7 +33,7 @@ class AppStrings {
   String get copied => t('Copied', 'कॉपी हो गया');
   String get clear => t('Clear', 'साफ़ करें');
   String get retry => t('Retry', 'फिर प्रयास करें');
-  String get skip => t('Skip', 'छोड़ें');
+  String get loadMore => t('Load More', 'और लोड करें');
   String get loading => t('Please wait...', 'कृपया प्रतीक्षा करें...');
 
   // Tabs
@@ -49,54 +49,12 @@ class AppStrings {
   String get switchThemeTooltip =>
       t('Switch Dark / Light theme', 'डार्क / लाइट थीम बदलें');
 
-  // Onboarding / Setup / Restore
+  // Setup / Onboarding
   String get welcomeSubtitle => t(
     'Encrypted passwords in hidden Drive App Data.\nUnencrypted files in your visible Drive Vault.',
     'एन्क्रिप्टेड पासवर्ड छिपे Drive App Data में।\nसामान्य फ़ाइलें आपके visible Drive Vault में।',
   );
   String get createNewVault => t('Create New Vault', 'नया Vault बनाएं');
-  String get restoreFromDrive => t(
-    'Restore from Google Drive (Optional)',
-    'Google Drive Sign-In से Restore (Optional)',
-  );
-  String get restoreFromBackupFile =>
-      t('Restore from Backup File', 'Backup File से Restore करें');
-  String get restoreFileSubtitle => t(
-    'Pick your encrypted .lockdx file from Google Drive app or phone storage and enter your Master Password.',
-    'Google Drive ऐप या फ़ोन से अपनी एन्क्रिप्टेड .lockdx फ़ाइल चुनें और Master Password डालें।',
-  );
-  String get backupToDriveNoLogin => t(
-    'Backup to Google Drive (No Login)',
-    'Google Drive में Backup (बिना Login)',
-  );
-  String get backupToDriveSubtitle => t(
-    'Creates one AES-256-GCM encrypted .lockdx file. Save it directly to Google Drive in 1 tap — zero Cloud Console needed.',
-    'एक एन्क्रिप्टेड .lockdx फ़ाइल बनाता है। 1 टैप में सीधे Google Drive ऐप में सेव करें — कोई Login या setup नहीं।',
-  );
-  String get shareToDriveApp => t(
-    'Share / Save to Google Drive App',
-    'Google Drive ऐप में शेयर / सेव करें',
-  );
-  String get saveToFiles =>
-      t('Save to Files / Downloads', 'Files / Downloads में सेव करें');
-  String get optionalAdvancedSync => t(
-    'Google Sign-In Sync — Optional (Advanced)',
-    'Google Sign-In Sync — Optional (Advanced)',
-  );
-  String get optionalAdvancedHint => t(
-    'Not required for backup. Use this only if you configured Google Cloud Console OAuth.',
-    'बैकअप के लिए यह ज़रूरी नहीं है। केवल Google Cloud Console setup होने पर ही इसका उपयोग करें।',
-  );
-  String get backupCreatedMsg => t(
-    'Encrypted .lockdx backup created.',
-    'एन्क्रिप्टेड .lockdx बैकअप बन गया।',
-  );
-  String get invalidBackupFile => t(
-    'Invalid backup file. Please choose a valid .lockdx file created by LockDX.',
-    'गलत बैकअप फ़ाइल। कृपया LockDX की सही .lockdx फ़ाइल चुनें।',
-  );
-  String get backupRestoreSuccess =>
-      t('Backup restored successfully!', 'बैकअप सफलतापूर्वक Restore हो गया!');
   String get createMasterPassword =>
       t('Create Master Password', 'Master Password बनाएं');
   String get masterPasswordLabel => t('Master Password', 'Master Password');
@@ -113,30 +71,14 @@ class AppStrings {
   String get masterPasswordWarningTitle =>
       t('Important Recovery Warning', 'महत्वपूर्ण चेतावनी');
   String get masterPasswordWarningBody => t(
-    'If you forget your Master Password, your encrypted password backups cannot be recovered. Unencrypted Documents, Photos, and Videos in Google Drive > LockDX Vault always remain readable directly in Google Drive.',
-    'अगर आप Master Password भूल जाते हैं, तो आपके एन्क्रिप्टेड पासवर्ड बैकअप वापस नहीं पाए जा सकते। Google Drive > LockDX Vault में रखे अनएन्क्रिप्टेड Documents, Photos और Videos हमेशा सीधे Drive में खुलते रहेंगे।',
-  );
-  String get setupEnableFace =>
-      t('Enable Face Lock if supported', 'सपोर्ट होने पर Face Lock चालू करें');
-  String get setupDone =>
-      t('Vault Created & Unlocked', 'Vault बन गया और खुल गया');
-  String get restoreSubtitle => t(
-    'Sign in with Google, fetch your encrypted password backup, then enter your existing Master Password.',
-    'Google से Sign In करें, एन्क्रिप्टेड बैकअप लाएं, फिर अपना पुराना Master Password डालें।',
+    'If you forget your Master Password, your encrypted password backups cannot be recovered. Unencrypted Documents, Photos, Videos, APKs, and Other Files in Google Drive > LockDX Vault always remain readable directly in Google Drive.',
+    'अगर आप Master Password भूल जाते हैं, तो आपके एन्क्रिप्टेड पासवर्ड वापस नहीं पाए जा सकते। Google Drive > LockDX Vault में रखे Documents, Photos, Videos, APKs व अन्य फ़ाइलें हमेशा सीधे Drive में खुलती रहेंगी।',
   );
   String get signInWithGoogle =>
       t('Sign In with Google', 'Google से Sign In करें');
-  String get noBackupFound => t(
-    'No encrypted LockDX backup found in Google Drive app data for this account.',
-    'इस Google खाते में कोई LockDX एन्क्रिप्टेड बैकअप नहीं मिला।',
-  );
-  String get restoreSuccess => t(
-    'Vault restored from Google Drive.',
-    'Google Drive से Vault restore हो गया।',
-  );
+  String get switchAccount => t('Switch Account', 'अकाउंट बदलें');
 
-  // Unlock Screen & Face Lock (NO fingerprint wording)
-  String get unlockTitle => t('Unlock LockDX', 'LockDX अनलॉक करें');
+  // Unlock Screen
   String get unlockSubtitle => t(
     'Enter your Master Password to decrypt your passwords.',
     'पासवर्ड डिक्रिप्ट करने के लिए अपना Master Password डालें।',
@@ -147,52 +89,25 @@ class AppStrings {
     'Incorrect Master Password. Please try again.',
     'गलत Master Password। कृपया फिर प्रयास करें।',
   );
-  String get unlockWithFace => t('Unlock with Face', 'Face से अनलॉक करें');
-  String get faceLockTitle => t('Face Lock', 'Face Lock');
-  String get faceLockPromptReason => t(
-    'Look at your device to unlock LockDX',
-    'LockDX खोलने के लिए कैमरे की ओर देखें',
+
+  // Reveal Existing Password Gate
+  String get revealPasswordTitle =>
+      t('Verify Master Password', 'Master Password सत्यापित करें');
+  String get revealPasswordSubtitle => t(
+    'Enter your app-open Master Password to reveal this saved password.',
+    'इस सेव किए गए पासवर्ड को देखने के लिए अपना Master Password डालें।',
   );
-  String get faceLockHint =>
-      t('Verify with Face Lock', 'Face Lock से पुष्टि करें');
-  String get faceLockCanceled => t(
-    'Face Lock canceled. Enter your Master Password.',
-    'Face Lock रद्द हुआ। अपना Master Password डालें।',
-  );
-  String get faceLockFailed => t(
-    'Face Lock could not verify. Enter your Master Password.',
-    'Face Lock सत्यापित नहीं हो सका। Master Password डालें।',
-  );
-  String get faceLockUnavailable => t(
-    'Face Lock is not available on this device. Use your Master Password.',
-    'इस फ़ोन में Face Lock उपलब्ध नहीं है। Master Password का उपयोग करें।',
-  );
-  String get faceLockNotEnrolled => t(
-    'No face data is enrolled in phone Settings. Use your Master Password.',
-    'फ़ोन Settings में Face Lock सेट नहीं है। Master Password का उपयोग करें।',
-  );
-  String get faceLockLockedOut => t(
-    'Face Lock is temporarily locked. Use your Master Password.',
-    'Face Lock अस्थायी रूप से लॉक है। Master Password का उपयोग करें।',
-  );
-  String get faceLockOsRestricted => t(
-    'Android/HyperOS limits 2D Face Unlock to the system lock screen on this device. Please use your Master Password.',
-    'इस फ़ोन में Android/HyperOS 2D Face Unlock को केवल सिस्टम लॉक स्क्रीन तक सीमित रखता है। कृपया Master Password डालें।',
-  );
-  String get faceLockEnabledMsg => t(
-    'Face Lock enabled using Android Keystore.',
-    'Android Keystore के साथ Face Lock चालू हो गया।',
-  );
-  String get faceLockDisabledMsg => t(
-    'Face Lock disabled and cached key wiped.',
-    'Face Lock बंद किया गया और Key हटा दी गई।',
-  );
-  String get verifyPasswordToEnableFace => t(
-    'Verify your Master Password to enable Face Lock',
-    'Face Lock चालू करने के लिए Master Password डालें',
+  String get revealButton => t('Reveal', 'दिखाएं');
+  String get showPassword => t('Show password', 'पासवर्ड दिखाएं');
+  String get hidePassword => t('Hide password', 'पासवर्ड छुपाएं');
+  String get autoHideNote => t(
+    'Password will auto-hide in 30s or when leaving this screen.',
+    'यह पासवर्ड 30 सेकंड बाद या स्क्रीन छोड़ने पर अपने-आप छुप जाएगा।',
   );
 
-  // Sync Status
+  // Google Account & Sync
+  String get googleAccount => t('Google Account', 'Google अकाउंट');
+  String get driveStorage => t('Google Drive Storage', 'Google Drive स्टोरेज');
   String get syncNow => t('Sync Now', 'अभी Sync करें');
   String get syncing => t('Syncing...', 'Sync हो रहा है...');
   String get synced => t('Synced', 'Synced');
@@ -213,6 +128,14 @@ class AppStrings {
     'Wi-Fi Only is ON for media uploads. Connect to Wi-Fi or turn it off in Settings.',
     'मीडिया अपलोड के लिए Wi-Fi Only चालू है। Wi-Fi से जुड़ें या Settings में बंद करें।',
   );
+  String get tapToManageAccount => t(
+    'Tap to view Drive quota, sync, or switch account',
+    'Drive स्टोरेज, Sync या अकाउंट बदलने के लिए टैप करें',
+  );
+  String get notConnected =>
+      t('Not signed in to Google Drive', 'Google Drive से Sign In नहीं है');
+  String get signOut => t('Sign Out', 'Sign Out करें');
+  String get driveErrorTitle => t('Google Drive Error', 'Google Drive त्रुटि');
 
   // Passwords Screen
   String get searchPasswordsHint =>
@@ -222,8 +145,8 @@ class AppStrings {
   String get noPasswordsYet =>
       t('No passwords saved yet', 'अभी कोई पासवर्ड सेव नहीं है');
   String get noPasswordsHint => t(
-    'Tap + to save your first login or import from Chrome CSV in Settings.',
-    'पहला पासवर्ड जोड़ने के लिए + दबाएं या Settings से Chrome CSV इम्पोर्ट करें।',
+    'Tap + to save your first login, or sign in with Google to load synced passwords.',
+    'पहला पासवर्ड जोड़ने के लिए + दबाएं, या synced पासवर्ड देखने के लिए Google से Sign In करें।',
   );
   String get addPassword => t('Add Password', 'पासवर्ड जोड़ें');
   String get editPassword => t('Edit Password', 'पासवर्ड एडिट करें');
@@ -263,6 +186,18 @@ class AppStrings {
     'Open files anytime directly in Google Drive without LockDX.',
     'LockDX के बिना भी Google Drive से फ़ाइलें सीधे खोल सकते हैं।',
   );
+  String get lockdxVaultTab => t('LockDX Vault', 'LockDX Vault');
+  String get allDriveTab => t('All Drive', 'All Drive');
+  String get allDriveReadOnlyNote => t(
+    'Read-only view of your regular Google Drive files.',
+    'आपके सामान्य Google Drive फ़ाइलों का read-only व्यू।',
+  );
+  String get allDriveScopeHint => t(
+    'To browse pre-existing Drive files, enable the drive.readonly scope in Google Cloud Console OAuth Consent Screen and tap Retry.',
+    'पुरानी Drive फ़ाइलें देखने के लिए Google Cloud Console OAuth Consent Screen में drive.readonly scope चालू करें और Retry दबाएं।',
+  );
+  String get driveEmptyFolder =>
+      t('This Drive folder is empty.', 'यह Drive फ़ोल्डर खाली है।');
   String get openDriveFolder => t('Open Drive Folder', 'Drive फ़ोल्डर खोलें');
   String get openInDrive => t('Open in Google Drive', 'Google Drive में खोलें');
   String get uploadToDrive => t('Upload to Drive', 'Drive पर अपलोड करें');
@@ -275,7 +210,6 @@ class AppStrings {
   String get pickVideo => t('Video', 'वीडियो');
   String get pickAnyFile =>
       t('Any File (APK, ZIP, MP3, etc.)', 'कोई भी फ़ाइल (APK, ZIP, MP3 आदि)');
-  String get anyFile => t('Any File', 'कोई भी फ़ाइल');
   String get documents => t('Documents', 'Documents');
   String get photos => t('Photos', 'Photos');
   String get videos => t('Videos', 'Videos');
@@ -313,6 +247,7 @@ class AppStrings {
   );
   String uploadingPercent(int pct) => t('Uploading $pct%', 'अपलोड $pct%');
   String downloadingPercent(int pct) => t('Downloading $pct%', 'डाउनलोड $pct%');
+
   String vaultTypeLabel(VaultItemType type) {
     switch (type) {
       case VaultItemType.document:
@@ -372,10 +307,7 @@ class AppStrings {
 
   // Settings
   String get sectionAccount =>
-      t('Account & Google Drive', 'अकाउंट और Google Drive');
-  String get notConnected =>
-      t('Not signed in to Google Drive', 'Google Drive से Sign In नहीं है');
-  String get signOut => t('Sign Out', 'Sign Out करें');
+      t('Google Account & Sync', 'Google अकाउंट और Sync');
   String get wifiOnlyMedia =>
       t('Wi-Fi Only for Media Uploads', 'मीडिया अपलोड केवल Wi-Fi पर');
   String get sectionSecurity => t('Security', 'सुरक्षा');
@@ -383,12 +315,9 @@ class AppStrings {
   String get appLockOffWarningTitle =>
       t('Disable App Lock?', 'App Lock बंद करें?');
   String get appLockOffWarningBody => t(
-    'When App Lock on Open is OFF, LockDX opens straight to Home using a Keystore-wrapped local session key. Anyone with access to your unlocked phone could view your passwords.',
-    'App Lock बंद रहने पर LockDX सीधे Home पर खुल जाएगा। जिसके पास आपका अनलॉक फ़ोन होगा वह पासवर्ड देख सकता है।',
+    'When App Lock on Open is OFF, LockDX opens straight to Home using a Keystore-wrapped local session key. Anyone with access to your unlocked phone could open the app, though revealing saved passwords still asks for your Master Password.',
+    'App Lock बंद रहने पर LockDX सीधे Home पर खुल जाएगा। सेव किए गए पासवर्ड देखने के लिए फिर भी Master Password मांगा जाएगा।',
   );
-  String get faceLockSetting => t('Face Lock', 'Face Lock');
-  String get faceAutoPromptSetting =>
-      t('Auto-prompt Face Lock on Open', 'ऐप खुलते ही Face Lock पूछें');
   String get autoLockTimer => t('Auto-Lock Timer', 'ऑटो-लॉक टाइमर');
   String get screenshotBlock => t('Block Screenshots', 'स्क्रीनशॉट ब्लॉक करें');
   String get clipboardAutoClear =>
@@ -405,16 +334,14 @@ class AppStrings {
   );
   String get lockAppNow => t('Lock App Now', 'अभी ऐप लॉक करें');
   String get sectionData => t('Folders & Data', 'फ़ोल्डर और डेटा');
-  String get csvImportTitle =>
-      t('Import Chrome / Google CSV', 'Chrome / Google CSV इम्पोर्ट करें');
   String get recycleBin => t('Recycle Bin', 'Recycle Bin');
   String get sectionAppearance => t('Appearance & Language', 'थीम और भाषा');
   String get themeModeLabel => t('Theme Mode', 'थीम मोड');
   String get languageLabel => t('Language', 'भाषा');
   String get sectionAbout => t('About', 'परिचय');
   String get aboutSubtitle => t(
-    'LockDX v1.0.0 • Split-security Google Drive vault (AES-256-GCM passwords + unencrypted Drive media).',
-    'LockDX v1.0.0 • स्प्लिट-सिक्योरिटी Google Drive vault (AES-256-GCM पासवर्ड + सामान्य Drive मीडिया)।',
+    'LockDX v1.2.0 • Split-security Google Drive vault (AES-256-GCM passwords + unencrypted Drive media).',
+    'LockDX v1.2.0 • स्प्लिट-सिक्योरिटी Google Drive vault (AES-256-GCM पासवर्ड + सामान्य Drive मीडिया)।',
   );
   String get wipeVault =>
       t('Reset / Wipe Local Vault', 'लोकल Vault रीसेट करें');
@@ -422,18 +349,6 @@ class AppStrings {
     'This erases local encrypted cache and Keystore keys on this phone. Your Google Drive backup stays safe unless deleted separately.',
     'यह इस फ़ोन का लोकल कैश और Keystore keys हटा देगा। Google Drive बैकअप सुरक्षित रहेगा।',
   );
-
-  // CSV Import
-  String get csvWarningBanner => t(
-    'After importing, delete the plaintext .csv file from your phone Downloads folder to keep passwords safe.',
-    'इम्पोर्ट के बाद अपनी सुरक्षा के लिए Downloads फ़ोल्डर से plaintext .csv फ़ाइल तुरंत डिलीट कर दें।',
-  );
-  String get csvSelectFile => t('Choose .csv File', '.csv फ़ाइल चुनें');
-  String get csvSkipDuplicates =>
-      t('Skip duplicate entries', 'डुप्लीकेट एंट्री छोड़ें');
-  String get csvImportButton => t('Import Selected', 'इम्पोर्ट करें');
-  String get csvImportedCount =>
-      t('Imported passwords', 'इम्पोर्ट हुए पासवर्ड');
 
   // Recycle Bin
   String get recycleBinEmpty =>

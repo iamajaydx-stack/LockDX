@@ -3,6 +3,7 @@ import 'dart:typed_data';
 
 import 'package:file_picker/file_picker.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:open_filex/open_filex.dart';
 import 'package:share_plus/share_plus.dart';
@@ -27,6 +28,8 @@ class VaultTab extends StatefulWidget {
 class _VaultTabState extends State<VaultTab> {
   VaultItemType? _selectedType;
   String? _selectedFolderId;
+  bool _showAllDrive = false;
+  bool _allDriveInitialized = false;
   final ImagePicker _imagePicker = ImagePicker();
 
   List<VaultMediaItem> _filtered(List<VaultMediaItem> items) {
@@ -580,234 +583,325 @@ class _VaultTabState extends State<VaultTab> {
     );
   }
 
-  @override
-  Widget build(BuildContext context) {
+  Future<void> _switchMode(bool showAllDrive) async {
+    if (_showAllDrive == showAllDrive) return;
+    setState(() => _showAllDrive = showAllDrive);
+    if (showAllDrive && !_allDriveInitialized) {
+      _allDriveInitialized = true;
+      await widget.controller.loadAllDriveFolder();
+    }
+  }
+
+  Future<void> _refreshLockDxVault() async {
+    final res = await widget.controller.syncNow(force: true);
+    if (!mounted) return;
+    if (!res.success && !res.skipped) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(res.message)));
+    }
+  }
+
+  Widget _buildErrorCard({
+    required String message,
+    required VoidCallback onRetry,
+    VoidCallback? onDismiss,
+    String? hint,
+  }) {
+    final c = context.aiColors;
+    final s = widget.controller.strings;
+    return Container(
+      margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: c.danger.withValues(alpha: 0.10),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: c.danger.withValues(alpha: 0.35)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Icon(Icons.error_outline_rounded, color: c.danger, size: 18),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  hint ?? message,
+                  style: TextStyle(
+                    color: c.textPrimary,
+                    fontSize: 12,
+                    height: 1.35,
+                  ),
+                ),
+              ),
+              if (onDismiss != null)
+                IconButton(
+                  visualDensity: VisualDensity.compact,
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(),
+                  icon: Icon(
+                    Icons.close_rounded,
+                    size: 16,
+                    color: c.textSecondary,
+                  ),
+                  onPressed: onDismiss,
+                ),
+            ],
+          ),
+          if (hint != null && message.isNotEmpty) ...<Widget>[
+            const SizedBox(height: 4),
+            Text(
+              message,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(color: c.textSecondary, fontSize: 11),
+            ),
+          ],
+          const SizedBox(height: 8),
+          Align(
+            alignment: Alignment.centerRight,
+            child: OutlinedButton.icon(
+              style: OutlinedButton.styleFrom(
+                visualDensity: VisualDensity.compact,
+                foregroundColor: c.danger,
+                side: BorderSide(color: c.danger.withValues(alpha: 0.5)),
+              ),
+              onPressed: onRetry,
+              icon: const Icon(Icons.refresh_rounded, size: 15),
+              label: Text(s.retry, style: const TextStyle(fontSize: 12)),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildLockDxVaultBody(BuildContext context) {
     final c = context.aiColors;
     final ctrl = widget.controller;
     final s = ctrl.strings;
-
     final filtered = _filtered(ctrl.activeMediaItems);
     final pendingCount = ctrl.pendingUploadMediaItems.length;
 
-    return Scaffold(
-      backgroundColor: Colors.transparent,
-      floatingActionButton: AiGradientFab(
-        tooltip: s.importFile,
-        onPressed: _showImportSheet,
-      ),
-      body: Column(
-        children: <Widget>[
-          // Unencrypted Google Drive banner
-          AiGradientBorderCard(
-            margin: const EdgeInsets.fromLTRB(16, 10, 16, 8),
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: <Widget>[
-                Row(
-                  children: <Widget>[
-                    Icon(Icons.folder_open_rounded, color: c.cyan, size: 20),
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Text(
-                        s.vaultBannerTitle,
-                        style: TextStyle(
-                          color: c.textPrimary,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w700,
-                        ),
+    return Column(
+      children: <Widget>[
+        // Unencrypted Google Drive banner
+        AiGradientBorderCard(
+          margin: const EdgeInsets.fromLTRB(16, 4, 16, 8),
+          padding: const EdgeInsets.all(12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              Row(
+                children: <Widget>[
+                  Icon(Icons.folder_open_rounded, color: c.cyan, size: 20),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Text(
+                      s.vaultBannerTitle,
+                      style: TextStyle(
+                        color: c.textPrimary,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  s.vaultBannerSubtitle,
-                  style: TextStyle(color: c.textSecondary, fontSize: 11.5),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: <Widget>[
-                    FilledButton.tonalIcon(
-                      style: FilledButton.styleFrom(
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                s.vaultBannerSubtitle,
+                style: TextStyle(color: c.textSecondary, fontSize: 11.5),
+              ),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 8,
+                runSpacing: 6,
+                children: <Widget>[
+                  FilledButton.tonalIcon(
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                    ),
+                    onPressed: () => _openDriveUrl(ctrl.rootDriveWebViewLink),
+                    icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                    label: Text(
+                      s.openDriveFolder,
+                      style: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                  if (pendingCount > 0)
+                    OutlinedButton.icon(
+                      style: OutlinedButton.styleFrom(
                         visualDensity: VisualDensity.compact,
+                        side: BorderSide(
+                          color: c.warning.withValues(alpha: 0.6),
+                        ),
+                        foregroundColor: c.warning,
                       ),
-                      onPressed: () => _openDriveUrl(ctrl.rootDriveWebViewLink),
-                      icon: const Icon(Icons.open_in_new_rounded, size: 15),
+                      onPressed: () async {
+                        final res = await ctrl.syncPendingMediaBatch();
+                        if (!context.mounted) return;
+                        ScaffoldMessenger.of(context)
+                            .showSnackBar(SnackBar(content: Text(res.message)));
+                      },
+                      icon: const Icon(Icons.cloud_upload_rounded, size: 15),
                       label: Text(
-                        s.openDriveFolder,
+                        '${s.syncPendingMedia} ($pendingCount)',
                         style: const TextStyle(fontSize: 12),
                       ),
                     ),
-                    if (pendingCount > 0)
-                      OutlinedButton.icon(
-                        style: OutlinedButton.styleFrom(
-                          visualDensity: VisualDensity.compact,
-                          side: BorderSide(
-                            color: c.warning.withValues(alpha: 0.6),
-                          ),
-                          foregroundColor: c.warning,
-                        ),
-                        onPressed: () async {
-                          final res = await ctrl.syncPendingMediaBatch();
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(
-                            context,
-                          ).showSnackBar(SnackBar(content: Text(res.message)));
-                        },
-                        icon: const Icon(Icons.cloud_upload_rounded, size: 15),
-                        label: Text(
-                          '${s.syncPendingMedia} ($pendingCount)',
-                          style: const TextStyle(fontSize: 12),
-                        ),
-                      ),
-                  ],
-                ),
-              ],
-            ),
+                ],
+              ),
+            ],
           ),
-          // Concise Google Photos picker note
-          Padding(
-            padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
-            child: Row(
-              children: <Widget>[
-                Icon(
-                  Icons.info_outline_rounded,
-                  size: 14,
-                  color: c.textSecondary,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    s.photosPickerNote,
-                    style: TextStyle(
-                      color: c.textSecondary,
-                      fontSize: 11,
-                      height: 1.3,
-                    ),
+        ),
+        if (ctrl.lastDriveError != null)
+          _buildErrorCard(
+            message: ctrl.lastDriveError!,
+            onRetry: _refreshLockDxVault,
+            onDismiss: ctrl.clearDriveError,
+          ),
+        // Concise Google Photos picker note
+        Padding(
+          padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
+          child: Row(
+            children: <Widget>[
+              Icon(
+                Icons.info_outline_rounded,
+                size: 14,
+                color: c.textSecondary,
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  s.photosPickerNote,
+                  style: TextStyle(
+                    color: c.textSecondary,
+                    fontSize: 11,
+                    height: 1.3,
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          // Type filter chips: All, Documents, Photos, Videos, APKs, Other Files
-          SizedBox(
-            height: 38,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              children: <Widget>[
-                AiFilterChip(
-                  label: s.all,
-                  selected: _selectedType == null,
-                  onTap: () => setState(() => _selectedType = null),
-                ),
-                ...VaultItemType.values.map(
-                  (t) => Padding(
-                    padding: const EdgeInsets.only(left: 8),
-                    child: AiFilterChip(
-                      label: s.vaultTypeLabel(t),
-                      selected: _selectedType == t,
-                      onTap: () => setState(() => _selectedType = t),
-                    ),
+        ),
+        // Type filter chips: All, Documents, Photos, Videos, APKs, Other Files
+        SizedBox(
+          height: 38,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: <Widget>[
+              AiFilterChip(
+                label: s.all,
+                selected: _selectedType == null,
+                onTap: () => setState(() => _selectedType = null),
+              ),
+              ...VaultItemType.values.map(
+                (t) => Padding(
+                  padding: const EdgeInsets.only(left: 8),
+                  child: AiFilterChip(
+                    label: s.vaultTypeLabel(t),
+                    selected: _selectedType == t,
+                    onTap: () => setState(() => _selectedType = t),
                   ),
                 ),
-              ],
-            ),
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
-          // Custom Vault folder chips
-          SizedBox(
-            height: 34,
-            child: ListView(
-              scrollDirection: Axis.horizontal,
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              children: <Widget>[
-                ChoiceChip(
-                  label: Text(s.all),
-                  selected: _selectedFolderId == null,
-                  onSelected: (_) => setState(() => _selectedFolderId = null),
-                  visualDensity: VisualDensity.compact,
-                  showCheckmark: false,
-                ),
-                ...ctrl.vaultFolders.map(
-                  (f) => Padding(
-                    padding: const EdgeInsets.only(left: 6),
-                    child: ChoiceChip(
-                      avatar: Icon(
-                        Icons.folder_rounded,
-                        size: 14,
-                        color: c.folderColor(f.colorKey),
-                      ),
-                      label: Text(f.name),
-                      selected: _selectedFolderId == f.id,
-                      onSelected: (_) =>
-                          setState(() => _selectedFolderId = f.id),
-                      visualDensity: VisualDensity.compact,
-                      showCheckmark: false,
-                    ),
-                  ),
-                ),
-                Padding(
+        ),
+        const SizedBox(height: 8),
+        // Custom Vault folder chips
+        SizedBox(
+          height: 34,
+          child: ListView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            children: <Widget>[
+              ChoiceChip(
+                label: Text(s.all),
+                selected: _selectedFolderId == null,
+                onSelected: (_) => setState(() => _selectedFolderId = null),
+                visualDensity: VisualDensity.compact,
+                showCheckmark: false,
+              ),
+              ...ctrl.vaultFolders.map(
+                (f) => Padding(
                   padding: const EdgeInsets.only(left: 6),
-                  child: ActionChip(
-                    avatar: const Icon(
-                      Icons.create_new_folder_outlined,
+                  child: ChoiceChip(
+                    avatar: Icon(
+                      Icons.folder_rounded,
                       size: 14,
+                      color: c.folderColor(f.colorKey),
                     ),
-                    label: Text(s.newFolder),
+                    label: Text(f.name),
+                    selected: _selectedFolderId == f.id,
+                    onSelected: (_) => setState(() => _selectedFolderId = f.id),
                     visualDensity: VisualDensity.compact,
-                    onPressed: () {
-                      Navigator.of(context).push(
-                        MaterialPageRoute<void>(
-                          builder: (_) => ManageFoldersScreen(
-                            controller: ctrl,
-                            initialScope: VaultFolderScope.vault,
-                          ),
-                        ),
-                      );
-                    },
+                    showCheckmark: false,
                   ),
                 ),
-              ],
-            ),
-          ),
-          const SizedBox(height: 8),
-          Expanded(
-            child: filtered.isEmpty
-                ? Center(
-                    child: Padding(
-                      padding: const EdgeInsets.all(28),
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        children: <Widget>[
-                          Icon(Icons.cloud_outlined, size: 48, color: c.cyan),
-                          const SizedBox(height: 12),
-                          Text(
-                            s.noVaultItems,
-                            style: TextStyle(
-                              color: c.textPrimary,
-                              fontSize: 17,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(height: 6),
-                          Text(
-                            s.noVaultItemsHint,
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: c.textSecondary,
-                              fontSize: 13,
-                              height: 1.4,
-                            ),
-                          ),
-                        ],
+              ),
+              Padding(
+                padding: const EdgeInsets.only(left: 6),
+                child: ActionChip(
+                  avatar: const Icon(
+                    Icons.create_new_folder_outlined,
+                    size: 14,
+                  ),
+                  label: Text(s.newFolder),
+                  visualDensity: VisualDensity.compact,
+                  onPressed: () {
+                    Navigator.of(context).push(
+                      MaterialPageRoute<void>(
+                        builder: (_) => ManageFoldersScreen(
+                          controller: ctrl,
+                          initialScope: VaultFolderScope.vault,
+                        ),
                       ),
-                    ),
+                    );
+                  },
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 8),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _refreshLockDxVault,
+            child: filtered.isEmpty
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(28),
+                    children: <Widget>[
+                      const SizedBox(height: 32),
+                      Icon(Icons.cloud_outlined, size: 48, color: c.cyan),
+                      const SizedBox(height: 12),
+                      Text(
+                        s.noVaultItems,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: c.textPrimary,
+                          fontSize: 17,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        s.noVaultItemsHint,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: c.textSecondary,
+                          fontSize: 13,
+                          height: 1.4,
+                        ),
+                      ),
+                    ],
                   )
                 : ListView.builder(
+                    physics: const AlwaysScrollableScrollPhysics(),
                     padding: const EdgeInsets.fromLTRB(16, 4, 16, 92),
                     itemCount: filtered.length,
                     itemBuilder: (context, idx) {
@@ -1022,6 +1116,262 @@ class _VaultTabState extends State<VaultTab> {
                       );
                     },
                   ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildAllDriveBody(BuildContext context) {
+    final c = context.aiColors;
+    final ctrl = widget.controller;
+    final s = ctrl.strings;
+    final crumbs = ctrl.allDriveBreadcrumbs;
+    final currentParent = crumbs.isNotEmpty ? crumbs.last : null;
+    final items = ctrl.allDriveItems;
+
+    return Column(
+      children: <Widget>[
+        // Read-only notice + breadcrumbs
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+          child: Row(
+            children: <Widget>[
+              Icon(Icons.visibility_outlined, size: 15, color: c.cyan),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  s.allDriveReadOnlyNote,
+                  style: TextStyle(color: c.textSecondary, fontSize: 11.5),
+                ),
+              ),
+            ],
+          ),
+        ),
+        SizedBox(
+          height: 36,
+          child: ListView.separated(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            itemCount: crumbs.length,
+            separatorBuilder: (_, _) => Icon(
+              Icons.chevron_right_rounded,
+              size: 16,
+              color: c.textSecondary,
+            ),
+            itemBuilder: (_, idx) {
+              final crumb = crumbs[idx];
+              final isLast = idx == crumbs.length - 1;
+              return ActionChip(
+                avatar: idx == 0
+                    ? Icon(Icons.cloud_outlined, size: 14, color: c.blue)
+                    : null,
+                label: Text(
+                  crumb.name,
+                  style: TextStyle(
+                    fontWeight: isLast ? FontWeight.w700 : FontWeight.w500,
+                    fontSize: 12,
+                  ),
+                ),
+                visualDensity: VisualDensity.compact,
+                onPressed: isLast
+                    ? null
+                    : () => ctrl.loadAllDriveFolder(
+                        parentId: crumb.id,
+                        folderName: crumb.name,
+                      ),
+              );
+            },
+          ),
+        ),
+        const SizedBox(height: 6),
+        if (ctrl.allDriveError != null || ctrl.allDriveScopeDenied)
+          _buildErrorCard(
+            hint: ctrl.allDriveScopeDenied ? s.allDriveScopeHint : null,
+            message: ctrl.allDriveError ?? '',
+            onRetry: () => ctrl.loadAllDriveFolder(
+              parentId: currentParent?.id,
+              folderName: currentParent?.name,
+            ),
+          ),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: () => ctrl.loadAllDriveFolder(
+              parentId: currentParent?.id,
+              folderName: currentParent?.name,
+            ),
+            child: ctrl.allDriveLoading && items.isEmpty
+                ? const Center(child: CircularProgressIndicator())
+                : items.isEmpty
+                ? ListView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.all(28),
+                    children: <Widget>[
+                      const SizedBox(height: 32),
+                      Icon(
+                        Icons.folder_open_outlined,
+                        size: 46,
+                        color: c.textSecondary,
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        s.driveEmptyFolder,
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: c.textSecondary,
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  )
+                : ListView.builder(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 28),
+                    itemCount: items.length + (ctrl.allDriveHasMore ? 1 : 0),
+                    itemBuilder: (_, idx) {
+                      if (idx >= items.length) {
+                        return Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          child: Center(
+                            child: OutlinedButton.icon(
+                              onPressed: ctrl.allDriveLoading
+                                  ? null
+                                  : () => ctrl.loadAllDriveFolder(
+                                      parentId: currentParent?.id,
+                                      folderName: currentParent?.name,
+                                      loadMore: true,
+                                    ),
+                              icon: ctrl.allDriveLoading
+                                  ? const SizedBox(
+                                      width: 14,
+                                      height: 14,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.expand_more_rounded),
+                              label: Text(s.loadMore),
+                            ),
+                          ),
+                        );
+                      }
+
+                      final entry = items[idx];
+                      final modStr = entry.modifiedTime != null
+                          ? DateFormat('MMM d, y')
+                                .format(entry.modifiedTime!.toLocal())
+                          : null;
+                      final subtitleParts = <String>[
+                        if (!entry.isFolder && entry.sizeBytes > 0)
+                          FileNameHelper.formatBytes(entry.sizeBytes),
+                        ?modStr,
+                      ];
+
+                      return Card(
+                        margin: const EdgeInsets.only(bottom: 8),
+                        child: ListTile(
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(16),
+                          ),
+                          leading: entry.isFolder
+                              ? Container(
+                                  width: 42,
+                                  height: 42,
+                                  decoration: BoxDecoration(
+                                    color: c.blue.withValues(alpha: 0.14),
+                                    borderRadius: BorderRadius.circular(12),
+                                  ),
+                                  child: Icon(
+                                    Icons.folder_rounded,
+                                    color: c.blue,
+                                  ),
+                                )
+                              : VaultTypeBadge(
+                                  type: entry.inferredType,
+                                  size: 42,
+                                ),
+                          title: Text(
+                            entry.name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: c.textPrimary,
+                              fontWeight: FontWeight.w600,
+                              fontSize: 14,
+                            ),
+                          ),
+                          subtitle: subtitleParts.isNotEmpty
+                              ? Text(
+                                  subtitleParts.join(' • '),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: c.textSecondary,
+                                    fontSize: 12,
+                                  ),
+                                )
+                              : null,
+                          trailing: Icon(
+                            entry.isFolder
+                                ? Icons.chevron_right_rounded
+                                : Icons.open_in_new_rounded,
+                            size: 19,
+                            color: c.textSecondary,
+                          ),
+                          onTap: () {
+                            if (entry.isFolder) {
+                              ctrl.loadAllDriveFolder(
+                                parentId: entry.id,
+                                folderName: entry.name,
+                              );
+                            } else {
+                              _openDriveUrl(entry.webViewLink);
+                            }
+                          },
+                        ),
+                      );
+                    },
+                  ),
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final s = widget.controller.strings;
+
+    return Scaffold(
+      backgroundColor: Colors.transparent,
+      floatingActionButton: _showAllDrive
+          ? null
+          : AiGradientFab(tooltip: s.importFile, onPressed: _showImportSheet),
+      body: Column(
+        children: <Widget>[
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+            child: Row(
+              children: <Widget>[
+                AiFilterChip(
+                  label: s.lockdxVaultTab,
+                  selected: !_showAllDrive,
+                  onTap: () => _switchMode(false),
+                ),
+                const SizedBox(width: 8),
+                AiFilterChip(
+                  label: s.allDriveTab,
+                  selected: _showAllDrive,
+                  onTap: () => _switchMode(true),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: _showAllDrive
+                ? _buildAllDriveBody(context)
+                : _buildLockDxVaultBody(context),
           ),
         ],
       ),

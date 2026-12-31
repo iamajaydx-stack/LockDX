@@ -586,12 +586,91 @@ class VaultManifest {
   }
 }
 
+class DriveStorageQuota {
+  const DriveStorageQuota({
+    required this.usageBytes,
+    this.limitBytes = 0,
+    this.usageInDriveBytes = 0,
+  });
+
+  final int usageBytes;
+  final int limitBytes;
+  final int usageInDriveBytes;
+
+  bool get hasLimit => limitBytes > 0;
+  double get fraction =>
+      limitBytes > 0 ? (usageBytes / limitBytes).clamp(0.0, 1.0) : 0.0;
+
+  String get formattedSummary {
+    final used = FileNameHelper.formatBytes(usageBytes);
+    if (limitBytes <= 0) return used;
+    return '$used / ${FileNameHelper.formatBytes(limitBytes)}';
+  }
+
+  factory DriveStorageQuota.fromJson(Map<String, dynamic> json) {
+    final rawQuota = json['storageQuota'];
+    final map = rawQuota is Map<String, dynamic> ? rawQuota : json;
+    return DriveStorageQuota(
+      usageBytes: int.tryParse('${map['usage'] ?? 0}') ?? 0,
+      limitBytes: int.tryParse('${map['limit'] ?? 0}') ?? 0,
+      usageInDriveBytes: int.tryParse('${map['usageInDrive'] ?? 0}') ?? 0,
+    );
+  }
+}
+
+class DriveBrowserItem {
+  const DriveBrowserItem({
+    required this.id,
+    required this.name,
+    required this.mimeType,
+    this.sizeBytes = 0,
+    this.modifiedTime,
+    this.webViewLink,
+    this.thumbnailLink,
+    this.iconLink,
+    this.parents = const <String>[],
+  });
+
+  static const String folderMime = 'application/vnd.google-apps.folder';
+
+  final String id;
+  final String name;
+  final String mimeType;
+  final int sizeBytes;
+  final DateTime? modifiedTime;
+  final String? webViewLink;
+  final String? thumbnailLink;
+  final String? iconLink;
+  final List<String> parents;
+
+  bool get isFolder => mimeType == folderMime;
+  String get extension => FileNameHelper.extractExtension(name);
+  VaultItemType get inferredType => FileNameHelper.inferVaultType(extension);
+
+  factory DriveBrowserItem.fromJson(Map<String, dynamic> json) {
+    final rawParents = json['parents'];
+    final parents = rawParents is List
+        ? rawParents.whereType<String>().toList()
+        : const <String>[];
+    final modStr = json['modifiedTime'] as String?;
+    return DriveBrowserItem(
+      id: (json['id'] as String?) ?? '',
+      name: (json['name'] as String?) ?? 'Untitled',
+      mimeType: (json['mimeType'] as String?) ?? 'application/octet-stream',
+      sizeBytes: int.tryParse('${json['size'] ?? 0}') ?? 0,
+      modifiedTime: modStr == null ? null : DateTime.tryParse(modStr)?.toUtc(),
+      webViewLink: json['webViewLink'] as String?,
+      thumbnailLink: json['thumbnailLink'] as String?,
+      iconLink: json['iconLink'] as String?,
+      parents: parents,
+    );
+  }
+}
+
 class BootFlags {
   const BootFlags({
     this.isVaultSetup = false,
     this.appLockEnabled = true,
-    this.faceLockEnabled = false,
-    this.faceAutoPrompt = true,
     this.themeMode = AppThemeModePref.dark,
     this.language = AppLanguage.en,
     this.autoLockSeconds = 60,
@@ -599,14 +678,16 @@ class BootFlags {
     this.screenshotBlockEnabled = false,
     this.wifiOnlyMediaUploads = true,
     this.googleEmail,
+    this.googleDisplayName,
+    this.googlePhotoUrl,
+    this.driveQuotaUsedBytes,
+    this.driveQuotaLimitBytes,
     this.lastSyncedAtMs,
     this.rootDriveFolderId,
   });
 
   final bool isVaultSetup;
   final bool appLockEnabled;
-  final bool faceLockEnabled;
-  final bool faceAutoPrompt;
   final AppThemeModePref themeMode;
   final AppLanguage language;
 
@@ -618,6 +699,10 @@ class BootFlags {
   final bool screenshotBlockEnabled;
   final bool wifiOnlyMediaUploads;
   final String? googleEmail;
+  final String? googleDisplayName;
+  final String? googlePhotoUrl;
+  final int? driveQuotaUsedBytes;
+  final int? driveQuotaLimitBytes;
   final int? lastSyncedAtMs;
   final String? rootDriveFolderId;
 
@@ -625,11 +710,16 @@ class BootFlags {
       ? null
       : DateTime.fromMillisecondsSinceEpoch(lastSyncedAtMs!, isUtc: true);
 
+  DriveStorageQuota? get cachedQuota => driveQuotaUsedBytes == null
+      ? null
+      : DriveStorageQuota(
+          usageBytes: driveQuotaUsedBytes!,
+          limitBytes: driveQuotaLimitBytes ?? 0,
+        );
+
   BootFlags copyWith({
     bool? isVaultSetup,
     bool? appLockEnabled,
-    bool? faceLockEnabled,
-    bool? faceAutoPrompt,
     AppThemeModePref? themeMode,
     AppLanguage? language,
     int? autoLockSeconds,
@@ -637,14 +727,16 @@ class BootFlags {
     bool? screenshotBlockEnabled,
     bool? wifiOnlyMediaUploads,
     Object? googleEmail = _sentinel,
+    Object? googleDisplayName = _sentinel,
+    Object? googlePhotoUrl = _sentinel,
+    Object? driveQuotaUsedBytes = _sentinel,
+    Object? driveQuotaLimitBytes = _sentinel,
     Object? lastSyncedAtMs = _sentinel,
     Object? rootDriveFolderId = _sentinel,
   }) {
     return BootFlags(
       isVaultSetup: isVaultSetup ?? this.isVaultSetup,
       appLockEnabled: appLockEnabled ?? this.appLockEnabled,
-      faceLockEnabled: faceLockEnabled ?? this.faceLockEnabled,
-      faceAutoPrompt: faceAutoPrompt ?? this.faceAutoPrompt,
       themeMode: themeMode ?? this.themeMode,
       language: language ?? this.language,
       autoLockSeconds: autoLockSeconds ?? this.autoLockSeconds,
@@ -656,6 +748,18 @@ class BootFlags {
       googleEmail: identical(googleEmail, _sentinel)
           ? this.googleEmail
           : googleEmail as String?,
+      googleDisplayName: identical(googleDisplayName, _sentinel)
+          ? this.googleDisplayName
+          : googleDisplayName as String?,
+      googlePhotoUrl: identical(googlePhotoUrl, _sentinel)
+          ? this.googlePhotoUrl
+          : googlePhotoUrl as String?,
+      driveQuotaUsedBytes: identical(driveQuotaUsedBytes, _sentinel)
+          ? this.driveQuotaUsedBytes
+          : driveQuotaUsedBytes as int?,
+      driveQuotaLimitBytes: identical(driveQuotaLimitBytes, _sentinel)
+          ? this.driveQuotaLimitBytes
+          : driveQuotaLimitBytes as int?,
       lastSyncedAtMs: identical(lastSyncedAtMs, _sentinel)
           ? this.lastSyncedAtMs
           : lastSyncedAtMs as int?,

@@ -8,17 +8,88 @@ import 'package:lockdx/controllers/vault_controller.dart';
 import 'package:lockdx/i18n/app_strings.dart';
 import 'package:lockdx/main.dart';
 import 'package:lockdx/models/vault_models.dart';
+import 'package:lockdx/screens/password_editor_screen.dart';
 import 'package:lockdx/screens/settings_tab.dart';
-import 'package:lockdx/services/backup_file_service.dart';
+import 'package:lockdx/screens/vault_tab.dart';
 import 'package:lockdx/services/crypto_service.dart';
-import 'package:lockdx/services/csv_import_service.dart';
 import 'package:lockdx/services/google_drive_service.dart';
 import 'package:lockdx/services/password_generator_service.dart';
 import 'package:lockdx/services/security_service.dart';
 import 'package:lockdx/services/sync_policy.dart';
 import 'package:lockdx/services/vault_storage_service.dart';
+import 'package:lockdx/widgets/google_account_widgets.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+
+class _InMemoryStorageService extends VaultStorageService {
+  _InMemoryStorageService({this.manifest});
+
+  VaultManifest? manifest;
+  BootFlags flags = const BootFlags(isVaultSetup: true);
+
+  @override
+  Future<VaultManifest?> loadManifest() async => manifest;
+
+  @override
+  Future<void> saveManifest(VaultManifest m) async {
+    manifest = m;
+  }
+
+  @override
+  Future<void> saveBootFlags(BootFlags f) async {
+    flags = f;
+  }
+}
+
+class _TestDriveErrorController extends VaultController {
+  _TestDriveErrorController({
+    required super.initialBootFlags,
+    this.stubDriveError,
+    this.stubAllDriveError,
+    this.stubAllDriveScopeDenied = false,
+  });
+
+  String? stubDriveError;
+  String? stubAllDriveError;
+  bool stubAllDriveScopeDenied;
+  int syncCalls = 0;
+
+  @override
+  String? get lastDriveError => stubDriveError;
+
+  @override
+  void clearDriveError() {
+    stubDriveError = null;
+    notifyListeners();
+  }
+
+  @override
+  String? get allDriveError => stubAllDriveError;
+
+  @override
+  bool get allDriveScopeDenied => stubAllDriveScopeDenied;
+
+  @override
+  Future<SyncOperationResult> syncNow({
+    bool force = true,
+    bool reasonEdit = false,
+  }) async {
+    syncCalls++;
+    return const SyncOperationResult(
+      success: false,
+      message: 'HTTP 403 denied',
+    );
+  }
+
+  @override
+  Future<void> loadAllDriveFolder({
+    String? parentId,
+    String? folderName,
+    bool loadMore = false,
+  }) async {
+    notifyListeners();
+  }
+}
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -232,7 +303,6 @@ void main() {
       expect(bigApk.isAutoSyncEligible, isFalse);
       expect(otherFile.isAutoSyncEligible, isFalse);
 
-      // Manual upload allowed for 120 MB APK on Wi-Fi, blocked on cellular when Wi-Fi Only ON
       expect(
         SyncPolicy.canUploadMedia(
           item: bigApk,
@@ -251,7 +321,6 @@ void main() {
         ),
         isFalse,
       );
-      // Over 500 MB rejected even on Wi-Fi
       expect(
         SyncPolicy.canUploadMedia(
           item: hugeFile,
@@ -274,7 +343,6 @@ void main() {
         expect(ResumableUploadHelper.alignChunkSize(unit + 500), unit);
         expect(ResumableUploadHelper.alignChunkSize(2 * 1024 * 1024), 8 * unit);
 
-        // 5.3 MB file with 2 MB chunks -> 2 MB, 2 MB, 1.3 MB
         const total = 5 * 1024 * 1024 + 300000;
         final c1 = ResumableUploadHelper.computeChunk(
           offset: 0,
@@ -328,7 +396,7 @@ void main() {
     test(
       'respects length bounds, character classes, and exclude ambiguous',
       () {
-        final opts = const PasswordGeneratorOptions(
+        const opts = PasswordGeneratorOptions(
           length: 24,
           includeUppercase: true,
           includeLowercase: true,
@@ -354,34 +422,6 @@ void main() {
         );
       },
     );
-  });
-
-  group('CsvImportService RFC-4180', () {
-    final csv = CsvImportService();
-
-    test('parses quoted fields, escaped quotes, embedded newlines, and detects duplicates', () {
-      const sample =
-          '\uFEFFName,URL,Username,Password,Note\r\n'
-          '"Gmail, Work",https://mail.google.com,ajay@work.com,"Pass""Word!1","Line 1\nLine 2"\r\n'
-          'Instagram,https://instagram.com,ajay_dx,Insta#2026,Main\r\n'
-          'Instagram,https://www.instagram.com,ajay_dx,Insta#2026,Duplicate\r\n';
-
-      final preview = csv.parseChromePasswordsCsv(
-        rawCsv: sample,
-        existingEntries: const <PasswordEntry>[],
-        targetFolderId: 'folder-1',
-      );
-
-      expect(preview.hasError, isFalse);
-      expect(preview.entries.length, 3);
-      expect(preview.entries.first.title, 'Gmail, Work');
-      expect(preview.entries.first.password, 'Pass"Word!1');
-      expect(preview.entries.first.notes, 'Line 1\nLine 2');
-      expect(preview.entries.first.folderId, 'folder-1');
-      expect(preview.entries.first.category, PasswordCategory.google);
-      expect(preview.duplicateCount, 1);
-      expect(preview.uniqueCount, 2);
-    });
   });
 
   group('SyncPolicy & SyncDebouncer', () {
@@ -442,130 +482,69 @@ void main() {
     });
   });
 
-  group('Localization (EN/HI) & zero fingerprint UI', () {
-    test('AppStrings has zero fingerprint wording and complete APK/Vault labels', () {
-      for (final lang in AppLanguage.values) {
-        final s = AppStrings(lang);
-        expect(s.apks, 'APKs');
-        expect(s.otherFiles, 'Other Files');
-        expect(s.fileTooLarge.contains('500 MB'), isTrue);
-        expect(s.unlockWithFace.toLowerCase().contains('fingerprint'), isFalse);
-        expect(s.faceLockTitle.toLowerCase().contains('fingerprint'), isFalse);
-        expect(s.apkSafeHint.isNotEmpty, isTrue);
-        expect(s.photosPickerNote.isNotEmpty, isTrue);
-      }
-      // Verify file also exists and contains no fingerprint references in lib/
-      final dir = Directory('lib');
-      if (dir.existsSync()) {
-        for (final entity in dir.listSync(recursive: true)) {
-          if (entity is File && entity.path.endsWith('.dart')) {
-            final content = entity.readAsStringSync().toLowerCase();
-            expect(
-              content.contains('icons.fingerprint'),
-              isFalse,
-              reason: 'Found Icons.fingerprint in ${entity.path}',
-            );
-          }
-        }
-      }
+  group('Drive metadata JSON parsing & pagination', () {
+    test('parses DriveStorageQuota accurately with and without limit', () {
+      final q = DriveStorageQuota.fromJson(<String, dynamic>{
+        'storageQuota': <String, dynamic>{
+          'usage': '${3 * 1024 * 1024 * 1024}',
+          'limit': '${15 * 1024 * 1024 * 1024}',
+          'usageInDrive': '${1024 * 1024 * 1024}',
+        },
+      });
+      expect(q.hasLimit, isTrue);
+      expect(q.fraction, closeTo(0.2, 0.001));
+      expect(q.formattedSummary, '3.00 GB / 15.00 GB');
+
+      final unlimited = DriveStorageQuota.fromJson(<String, dynamic>{
+        'usage': '2048',
+      });
+      expect(unlimited.hasLimit, isFalse);
+      expect(unlimited.fraction, 0.0);
+      expect(unlimited.formattedSummary, '2.0 KB');
     });
+
+    test(
+      'parses Drive files list response with folders, files, and nextPageToken',
+      () {
+        final page = GoogleDriveService.parseFilesListResponse(
+          <String, dynamic>{
+            'nextPageToken': 'page_2_token',
+            'files': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'id': 'file-1',
+                'name': 'report.pdf',
+                'mimeType': 'application/pdf',
+                'size': '1048576',
+                'modifiedTime': '2026-12-30T10:00:00.000Z',
+                'parents': <String>['root'],
+                'webViewLink': 'https://drive.google.com/file/d/file-1/view',
+                'thumbnailLink': 'https://lh3.googleusercontent.com/thumb',
+                'iconLink':
+                    'https://drive-thirdparty.googleusercontent.com/icon',
+              },
+              <String, dynamic>{
+                'id': 'folder-1',
+                'name': 'Aadhaar Scans',
+                'mimeType': DriveBrowserItem.folderMime,
+                'modifiedTime': '2026-12-29T10:00:00.000Z',
+                'parents': <String>['root'],
+              },
+            ],
+          },
+        );
+
+        expect(page.nextPageToken, 'page_2_token');
+        expect(page.items.length, 2);
+        expect(page.items[0].isFolder, isFalse);
+        expect(page.items[0].name, 'report.pdf');
+        expect(page.items[0].sizeBytes, 1048576);
+        expect(page.items[0].parents, <String>['root']);
+        expect(page.items[0].inferredType, VaultItemType.document);
+        expect(page.items[1].isFolder, isTrue);
+        expect(page.items[1].name, 'Aadhaar Scans');
+      },
+    );
   });
-
-  group(
-    'Widget tests: Setup, Unlock (Face Lock only), and Dark/Light theme',
-    () {
-      testWidgets(
-        'renders SetupScreen on fresh install and switches Dark/Light theme',
-        (tester) async {
-          SharedPreferences.setMockInitialValues(<String, Object>{});
-          final ctrl = VaultController(
-            initialBootFlags: const BootFlags(
-              isVaultSetup: false,
-              themeMode: AppThemeModePref.dark,
-            ),
-          );
-
-          await tester.pumpWidget(LockDXApp(controller: ctrl));
-          await tester.pump();
-
-          expect(find.text('LockDX'), findsOneWidget);
-          expect(find.text('Create New Vault'), findsOneWidget);
-          expect(find.text('Restore from Backup File'), findsOneWidget);
-
-          // Toggle Light Mode
-          await ctrl.setThemeMode(AppThemeModePref.light);
-          await tester.pump();
-          expect(ctrl.bootFlags.themeMode, AppThemeModePref.light);
-
-          // Toggle back to Dark Mode
-          await ctrl.setThemeMode(AppThemeModePref.dark);
-          await tester.pump();
-          expect(ctrl.bootFlags.themeMode, AppThemeModePref.dark);
-          ctrl.dispose();
-        },
-      );
-
-      testWidgets(
-        'renders UnlockScreen with Face Lock button and NO fingerprint text',
-        (tester) async {
-          SharedPreferences.setMockInitialValues(<String, Object>{});
-          final ctrl = VaultController(
-            initialBootFlags: const BootFlags(
-              isVaultSetup: true,
-              appLockEnabled: true,
-              faceLockEnabled: true,
-              faceAutoPrompt: false,
-            ),
-          );
-
-          await tester.pumpWidget(LockDXApp(controller: ctrl));
-          await tester.pump();
-
-          expect(find.text('Unlock with Face'), findsOneWidget);
-          expect(find.text('Unlock Vault'), findsOneWidget);
-          expect(find.textContaining('Fingerprint'), findsNothing);
-          expect(find.textContaining('fingerprint'), findsNothing);
-          ctrl.dispose();
-        },
-      );
-
-      testWidgets(
-        'PasswordEntry & VaultFolder models round-trip JSON cleanly',
-        (tester) async {
-          final now = DateTime.utc(2026, 12, 31);
-          final folder = VaultFolder(
-            id: 'f1',
-            name: 'Banking',
-            scope: VaultFolderScope.passwords,
-            createdAt: now,
-            updatedAt: now,
-          );
-          final entry = PasswordEntry(
-            id: 'p1',
-            title: 'SBI YONO',
-            username: 'ajay',
-            password: 'secret',
-            folderId: 'f1',
-            category: PasswordCategory.banking,
-            isFavorite: true,
-            createdAt: now,
-            updatedAt: now,
-          );
-          final roundTrip = EncryptedVaultPayload.fromJson(
-            jsonDecode(
-              EncryptedVaultPayload(
-                passwords: <PasswordEntry>[entry],
-                passwordFolders: <VaultFolder>[folder],
-                updatedAt: now,
-              ).toJsonString(),
-            ) as Map<String, dynamic>,
-          );
-          expect(roundTrip.passwords.single.title, 'SBI YONO');
-          expect(roundTrip.passwordFolders.single.name, 'Banking');
-        },
-      );
-    },
-  );
 
   group('GoogleDriveService SDK error diagnostics', () {
     test('decodes ApiException 10, 12500, and 7 with SHA-1 cleanly', () {
@@ -592,90 +571,354 @@ void main() {
     });
   });
 
-  group('No-Login Encrypted .lockdx Backup & Restore', () {
-    test('exports encrypted .lockdx without plaintext leaks and parses back cleanly', () async {
+  group('Removed 4 features verification (zero leftovers)', () {
+    test('removed service files do not exist and lib/ has zero Face Lock / CSV / .lockdx UI code', () {
+      expect(File('lib/services/face_auth_service.dart').existsSync(), isFalse);
+      expect(
+        File('lib/services/csv_import_service.dart').existsSync(),
+        isFalse,
+      );
+      expect(
+        File('lib/services/backup_file_service.dart').existsSync(),
+        isFalse,
+      );
+
+      final dir = Directory('lib');
+      for (final entity in dir.listSync(recursive: true)) {
+        if (entity is File && entity.path.endsWith('.dart')) {
+          final raw = entity.readAsStringSync();
+          final lower = raw.toLowerCase();
+          expect(
+            lower.contains('icons.fingerprint'),
+            isFalse,
+            reason: 'Found Icons.fingerprint in ${entity.path}',
+          );
+          expect(
+            lower.contains('unlock with face'),
+            isFalse,
+            reason: 'Found Unlock with Face in ${entity.path}',
+          );
+          expect(
+            lower.contains('backup to google drive (no login)'),
+            isFalse,
+            reason: 'Found No-Login Backup in ${entity.path}',
+          );
+          expect(
+            lower.contains('restore from backup file'),
+            isFalse,
+            reason: 'Found Restore from Backup File in ${entity.path}',
+          );
+          expect(
+            lower.contains('import chrome'),
+            isFalse,
+            reason: 'Found Chrome CSV import in ${entity.path}',
+          );
+        }
+      }
+
+      for (final lang in AppLanguage.values) {
+        final s = AppStrings(lang);
+        expect(s.apks, 'APKs');
+        expect(s.otherFiles, 'Other Files');
+        expect(s.fileTooLarge.contains('500 MB'), isTrue);
+        expect(s.apkSafeHint.isNotEmpty, isTrue);
+        expect(s.photosPickerNote.isNotEmpty, isTrue);
+        expect(s.revealPasswordTitle.isNotEmpty, isTrue);
+        expect(s.allDriveTab, 'All Drive');
+      }
+    });
+  });
+
+  group('Master Password verification gate & PasswordEditorScreen', () {
+    test('VaultController.verifyMasterPassword rejects wrong password and accepts correct password', () async {
       final crypto = CryptoService();
-      const iters = 1000;
       final bundle = await crypto.createVaultCrypto(
-        'BackupMaster#2026',
-        iterations: iters,
+        'OpenSesame#99',
+        iterations: 1000,
         useIsolate: false,
       );
-      final now = DateTime.utc(2026, 12, 31);
       final manifest = VaultManifest(
         saltBase64: bundle.saltBase64,
-        pbkdf2Iterations: iters,
+        pbkdf2Iterations: 1000,
         wrappedDek: bundle.wrappedDek,
         verificationToken: bundle.verificationToken,
-        updatedAt: now,
+        updatedAt: DateTime.utc(2026, 12, 31),
       );
-      final entry = PasswordEntry(
-        id: 'p-bak',
-        title: 'SecretBankApp',
-        username: 'ajay_secret',
-        password: 'VeryPrivatePassword!42',
-        createdAt: now,
-        updatedAt: now,
-      );
-      final vaultFolder = VaultFolder(
-        id: 'vf-1',
-        name: 'PrivateIDs',
-        scope: VaultFolderScope.vault,
-        createdAt: now,
-        updatedAt: now,
+      final storage = _InMemoryStorageService(manifest: manifest);
+      final ctrl = VaultController(
+        initialBootFlags: const BootFlags(isVaultSetup: true),
+        storageService: storage,
+        cryptoService: crypto,
       );
 
-      final rawBackup = await BackupFileService.buildEncryptedBackupJson(
-        crypto: crypto,
-        dek: bundle.dek,
-        manifest: manifest,
-        passwords: <PasswordEntry>[entry],
-        passwordFolders: const <VaultFolder>[],
-        vaultFolders: <VaultFolder>[vaultFolder],
-        now: now,
-        useIsolate: false,
-      );
-
-      // Verify zero plaintext leakage inside .lockdx file
-      expect(rawBackup.contains('SecretBankApp'), isFalse);
-      expect(rawBackup.contains('VeryPrivatePassword!42'), isFalse);
-      expect(rawBackup.contains('PrivateIDs'), isFalse);
-
-      // Parse & decrypt with right Master Password
-      final parsed = BackupFileService.parseBackupJson(rawBackup);
-      final dek = await crypto.unlockWithMasterPassword(
-        masterPassword: 'BackupMaster#2026',
-        saltBase64: parsed.manifest.saltBase64,
-        iterations: parsed.manifest.pbkdf2Iterations,
-        wrappedDek: parsed.manifest.wrappedDek,
-        verificationToken: parsed.manifest.verificationToken,
-        useIsolate: false,
-      );
-      final decrypted = await crypto.decryptJsonMap(
-        parsed.encryptedPasswordsEnvelope,
-        dek,
-        useIsolate: false,
-      );
-      final payload = EncryptedVaultPayload.fromJson(decrypted);
-      expect(payload.passwords.single.title, 'SecretBankApp');
-      expect(payload.passwords.single.password, 'VeryPrivatePassword!42');
-
-      final vfMap = await crypto.decryptJsonMap(
-        parsed.encryptedVaultFoldersEnvelope!,
-        dek,
-        useIsolate: false,
-      );
-      expect((vfMap['vaultFolders'] as List<dynamic>).length, 1);
-
-      // Invalid file rejected cleanly
       expect(
-        () => BackupFileService.parseBackupJson('{"not":"lockdx"}'),
-        throwsA(isA<InvalidBackupFileException>()),
+        await ctrl.verifyMasterPassword('WrongPass!1', useIsolate: false),
+        isFalse,
       );
+      expect(await ctrl.verifyMasterPassword('', useIsolate: false), isFalse);
+      expect(
+        await ctrl.verifyMasterPassword('OpenSesame#99', useIsolate: false),
+        isTrue,
+      );
+      ctrl.dispose();
     });
 
     testWidgets(
-      'SettingsTab displays No-Login Backup, Restore File, Optional Sign-In, and Block Screenshots OFF by default',
+      'editing existing password gates Eye reveal behind Master Password; new entry toggles directly and exposes Save',
+      (tester) async {
+        final crypto = CryptoService();
+        final bundle = await crypto.createVaultCrypto(
+          'MasterGate#1',
+          iterations: 1000,
+          useIsolate: false,
+        );
+        final manifest = VaultManifest(
+          saltBase64: bundle.saltBase64,
+          pbkdf2Iterations: 1000,
+          wrappedDek: bundle.wrappedDek,
+          verificationToken: bundle.verificationToken,
+          updatedAt: DateTime.utc(2026, 12, 31),
+        );
+        final ctrl = _FastVerifyController(
+          initialBootFlags: const BootFlags(isVaultSetup: true),
+          storageService: _InMemoryStorageService(manifest: manifest),
+          cryptoService: crypto,
+        );
+
+        final now = DateTime.utc(2026, 12, 31);
+        final existing = PasswordEntry(
+          id: 'p-1',
+          title: 'Gmail',
+          username: 'ajay@gmail.com',
+          password: 'HiddenSecretValue#77',
+          createdAt: now,
+          updatedAt: now,
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PasswordEditorScreen(controller: ctrl, existing: existing),
+          ),
+        );
+        await tester.pump();
+
+        // AppBar checkmark Save action AND bottom Save button both exist
+        expect(find.byTooltip('Save'), findsOneWidget);
+        expect(find.text('Save'), findsOneWidget);
+
+        // Password starts obscured
+        EditableText findPasswordEditable() {
+          final field = tester.widget<TextField>(
+            find.widgetWithText(TextField, 'Password *'),
+          );
+          return tester.widget<EditableText>(
+            find.descendant(
+              of: find.byWidget(field),
+              matching: find.byType(EditableText),
+            ),
+          );
+        }
+
+        expect(findPasswordEditable().obscureText, isTrue);
+
+        // Tap Eye -> opens Verify Master Password dialog
+        await tester.tap(find.byTooltip('Show password'));
+        await tester.pumpAndSettle();
+        expect(find.text('Verify Master Password'), findsOneWidget);
+
+        // Enter wrong password -> stays obscured with inline error
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Master Password'),
+          'BadPassword',
+        );
+        await tester.tap(find.text('Reveal'));
+        await tester.pumpAndSettle();
+        expect(
+          find.text('Incorrect Master Password. Please try again.'),
+          findsOneWidget,
+        );
+
+        // Enter correct password -> closes dialog & reveals saved password + auto-hide note
+        await tester.enterText(
+          find.widgetWithText(TextField, 'Master Password'),
+          'MasterGate#1',
+        );
+        await tester.tap(find.text('Reveal'));
+        await tester.pumpAndSettle();
+        expect(find.text('Verify Master Password'), findsNothing);
+        expect(findPasswordEditable().obscureText, isFalse);
+        expect(
+          find.text(
+            'Password will auto-hide in 30s or when leaving this screen.',
+          ),
+          findsOneWidget,
+        );
+
+        // Brand-new unsaved password entry toggles directly without dialog
+        await tester.pumpWidget(
+          MaterialApp(
+            home: PasswordEditorScreen(key: UniqueKey(), controller: ctrl),
+          ),
+        );
+        await tester.pump();
+        expect(find.byTooltip('Save'), findsOneWidget);
+        await tester.tap(find.byTooltip('Show password'));
+        await tester.pumpAndSettle();
+        expect(find.text('Verify Master Password'), findsNothing);
+        expect(findPasswordEditable().obscureText, isFalse);
+
+        ctrl.dispose();
+      },
+    );
+  });
+
+  group('Widget tests: Setup, Unlock, Vault errors/All Drive, Google Account sheet & Settings', () {
+    testWidgets(
+      'renders SetupScreen without Restore from Backup File and switches Dark/Light theme',
+      (tester) async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final ctrl = VaultController(
+          initialBootFlags: const BootFlags(
+            isVaultSetup: false,
+            themeMode: AppThemeModePref.dark,
+          ),
+        );
+
+        await tester.pumpWidget(LockDXApp(controller: ctrl));
+        await tester.pump();
+
+        expect(find.text('LockDX'), findsOneWidget);
+        expect(find.text('Create New Vault'), findsOneWidget);
+        expect(find.text('Restore from Backup File'), findsNothing);
+
+        await ctrl.setThemeMode(AppThemeModePref.light);
+        await tester.pump();
+        expect(ctrl.bootFlags.themeMode, AppThemeModePref.light);
+
+        await ctrl.setThemeMode(AppThemeModePref.dark);
+        await tester.pump();
+        expect(ctrl.bootFlags.themeMode, AppThemeModePref.dark);
+        ctrl.dispose();
+      },
+    );
+
+    testWidgets(
+      'renders UnlockScreen strictly with Master Password (no Face Lock, no Fingerprint)',
+      (tester) async {
+        SharedPreferences.setMockInitialValues(<String, Object>{});
+        final ctrl = VaultController(
+          initialBootFlags: const BootFlags(
+            isVaultSetup: true,
+            appLockEnabled: true,
+          ),
+        );
+
+        await tester.pumpWidget(LockDXApp(controller: ctrl));
+        await tester.pump();
+
+        expect(find.text('Unlock Vault'), findsOneWidget);
+        expect(find.text('Unlock with Face'), findsNothing);
+        expect(find.textContaining('Fingerprint'), findsNothing);
+        expect(find.textContaining('fingerprint'), findsNothing);
+        ctrl.dispose();
+      },
+    );
+
+    testWidgets(
+      'VaultTab displays LockDX Vault / All Drive chips and honest Drive error card with Retry',
+      (tester) async {
+        final ctrl = _TestDriveErrorController(
+          initialBootFlags: const BootFlags(isVaultSetup: true),
+          stubDriveError: 'HTTP 403: Insufficient permissions',
+          stubAllDriveScopeDenied: true,
+          stubAllDriveError: 'drive.readonly denied',
+        );
+
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(body: VaultTab(controller: ctrl)),
+          ),
+        );
+        await tester.pump();
+
+        expect(find.text('LockDX Vault'), findsOneWidget);
+        expect(find.text('All Drive'), findsOneWidget);
+        expect(find.text('HTTP 403: Insufficient permissions'), findsOneWidget);
+        expect(find.text('Retry'), findsOneWidget);
+
+        await tester.tap(find.text('Retry'));
+        await tester.pump();
+        expect(ctrl.syncCalls, 1);
+
+        // Switch to All Drive mode -> displays drive.readonly hint cleanly
+        await tester.tap(find.text('All Drive'));
+        await tester.pump();
+        expect(find.textContaining('OAuth Consent Screen'), findsOneWidget);
+        expect(find.text('drive.readonly denied'), findsOneWidget);
+        ctrl.dispose();
+      },
+    );
+
+    testWidgets(
+      'GoogleAccountAvatarButton & GoogleAccountSheet render signed-out and signed-in states',
+      (tester) async {
+        final signedOutCtrl = VaultController(
+          initialBootFlags: const BootFlags(isVaultSetup: true),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              appBar: AppBar(
+                actions: <Widget>[
+                  GoogleAccountAvatarButton(controller: signedOutCtrl),
+                ],
+              ),
+              body: GoogleAccountSheet(controller: signedOutCtrl),
+            ),
+          ),
+        );
+        await tester.pump();
+        // Both AppBar avatar button and sheet badge display 'G'
+        expect(find.text('G'), findsNWidgets(2));
+        expect(find.text('Not signed in to Google Drive'), findsOneWidget);
+        expect(find.text('Sign In with Google'), findsOneWidget);
+
+        final signedInCtrl = VaultController(
+          initialBootFlags: BootFlags(
+            isVaultSetup: true,
+            googleEmail: 'ajaydx@gmail.com',
+            googleDisplayName: 'Ajay DX',
+            driveQuotaUsedBytes: 3 * 1024 * 1024 * 1024,
+            driveQuotaLimitBytes: 15 * 1024 * 1024 * 1024,
+          ),
+        );
+        await tester.pumpWidget(
+          MaterialApp(
+            home: Scaffold(
+              appBar: AppBar(
+                actions: <Widget>[
+                  GoogleAccountAvatarButton(controller: signedInCtrl),
+                ],
+              ),
+              body: GoogleAccountSheet(controller: signedInCtrl),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(find.text('Ajay DX'), findsOneWidget);
+        expect(find.text('ajaydx@gmail.com'), findsOneWidget);
+        expect(find.text('3.00 GB / 15.00 GB'), findsOneWidget);
+        expect(find.text('Sync Now'), findsOneWidget);
+        expect(find.text('Switch Account'), findsOneWidget);
+        expect(find.text('Sign Out'), findsOneWidget);
+
+        signedOutCtrl.dispose();
+        signedInCtrl.dispose();
+      },
+    );
+
+    testWidgets(
+      'SettingsTab shows compact Google Account row, Block Screenshots OFF by default, and none of the removed 4 features',
       (tester) async {
         SharedPreferences.setMockInitialValues(<String, Object>{});
         final ctrl = VaultController(
@@ -688,13 +931,16 @@ void main() {
         );
         await tester.pump();
 
-        expect(find.text('Backup to Google Drive (No Login)'), findsOneWidget);
-        expect(find.text('Restore from Backup File'), findsOneWidget);
+        expect(find.text('Backup to Google Drive (No Login)'), findsNothing);
+        expect(find.text('Restore from Backup File'), findsNothing);
+        expect(find.textContaining('Face Lock'), findsNothing);
+        expect(find.textContaining('CSV'), findsNothing);
+        expect(find.text('Not signed in to Google Drive'), findsOneWidget);
         expect(
-          find.text('Google Sign-In Sync — Optional (Advanced)'),
+          find.text('Tap to view Drive quota, sync, or switch account'),
           findsOneWidget,
         );
-        // Scroll slightly to confirm Block Screenshots toggle is visible and OFF by default
+
         await tester.drag(find.byType(ListView), const Offset(0, -350));
         await tester.pump();
         expect(find.text('Block Screenshots'), findsOneWidget);
@@ -702,6 +948,41 @@ void main() {
         ctrl.dispose();
       },
     );
+
+    testWidgets('PasswordEntry & VaultFolder models round-trip JSON cleanly', (
+      tester,
+    ) async {
+      final now = DateTime.utc(2026, 12, 31);
+      final folder = VaultFolder(
+        id: 'f1',
+        name: 'Banking',
+        scope: VaultFolderScope.passwords,
+        createdAt: now,
+        updatedAt: now,
+      );
+      final entry = PasswordEntry(
+        id: 'p1',
+        title: 'SBI YONO',
+        username: 'ajay',
+        password: 'secret',
+        folderId: 'f1',
+        category: PasswordCategory.banking,
+        isFavorite: true,
+        createdAt: now,
+        updatedAt: now,
+      );
+      final roundTrip = EncryptedVaultPayload.fromJson(
+        jsonDecode(
+          EncryptedVaultPayload(
+            passwords: <PasswordEntry>[entry],
+            passwordFolders: <VaultFolder>[folder],
+            updatedAt: now,
+          ).toJsonString(),
+        ) as Map<String, dynamic>,
+      );
+      expect(roundTrip.passwords.single.title, 'SBI YONO');
+      expect(roundTrip.passwordFolders.single.name, 'Banking');
+    });
   });
 
   group('SecurityService FLAG_SECURE MethodChannel', () {
@@ -731,4 +1012,18 @@ void main() {
       sec.dispose();
     });
   });
+}
+
+class _FastVerifyController extends VaultController {
+  _FastVerifyController({
+    required super.initialBootFlags,
+    super.storageService,
+    super.cryptoService,
+  });
+
+  @override
+  Future<bool> verifyMasterPassword(
+    String masterPassword, {
+    bool useIsolate = false,
+  }) => super.verifyMasterPassword(masterPassword, useIsolate: false);
 }

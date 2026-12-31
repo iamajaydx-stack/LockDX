@@ -8,9 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../i18n/app_strings.dart';
 import '../models/vault_models.dart';
-import '../services/backup_file_service.dart';
 import '../services/crypto_service.dart';
-import '../services/face_auth_service.dart';
 import '../services/google_drive_service.dart';
 import '../services/password_generator_service.dart';
 import '../services/security_service.dart';
@@ -37,7 +35,6 @@ class VaultController extends ChangeNotifier {
     VaultStorageService? storageService,
     CryptoService? cryptoService,
     SecurityService? securityService,
-    FaceAuthService? faceAuthService,
     GoogleDriveService? driveService,
     PasswordGeneratorService? generatorService,
     Connectivity? connectivity,
@@ -48,7 +45,6 @@ class VaultController extends ChangeNotifier {
        _drive = driveService ?? GoogleDriveService(),
        _generator = generatorService ?? PasswordGeneratorService(),
        _connectivity = connectivity ?? Connectivity() {
-    _faceAuth = faceAuthService ?? FaceAuthService(securityService: _security);
     _gate = _bootFlags.isVaultSetup
         ? AppAuthGate.locked
         : AppAuthGate.needsSetup;
@@ -59,7 +55,6 @@ class VaultController extends ChangeNotifier {
   final VaultStorageService _storage;
   final CryptoService _crypto;
   final SecurityService _security;
-  late final FaceAuthService _faceAuth;
   final GoogleDriveService _drive;
   final PasswordGeneratorService _generator;
   final Connectivity _connectivity;
@@ -78,14 +73,21 @@ class VaultController extends ChangeNotifier {
   bool _isBusy = false;
   bool _isSyncing = false;
   String? _statusMessage;
-  String? _pendingRestoreEmail;
-  String? _pendingRestoreManifestJson;
-  String? _pendingRestorePasswordsJson;
+  String? _lastDriveError;
   String? _rootDriveWebViewLink;
   DateTime? _backgroundedAt;
 
-  // Cross-tab handoff from Generator -> Add Password
-  String? _generatedPasswordForForm;
+  final Map<String, double> _transferProgress = <String, double>{};
+  final Map<String, bool> _transferIsUpload = <String, bool>{};
+
+  // Optional "All Drive" read-only browser state (never fetched on sign-in)
+  List<DriveBrowserItem> _allDriveItems = <DriveBrowserItem>[];
+  bool _allDriveLoading = false;
+  String? _allDriveError;
+  bool _allDriveScopeDenied = false;
+  String? _allDriveNextPageToken;
+  List<({String? id, String name})> _allDriveBreadcrumbs =
+      <({String? id, String name})>[(id: null, name: 'My Drive')];
 
   // Getters
   BootFlags get bootFlags => _bootFlags;
@@ -95,11 +97,18 @@ class VaultController extends ChangeNotifier {
   bool get isBusy => _isBusy;
   bool get isSyncing => _isSyncing;
   String? get statusMessage => _statusMessage;
+  String? get lastDriveError => _lastDriveError;
+
   String? get googleEmail => _drive.currentEmail ?? _bootFlags.googleEmail;
+  String? get googleDisplayName =>
+      _drive.currentDisplayName ?? _bootFlags.googleDisplayName;
+  String? get googlePhotoUrl =>
+      _drive.currentPhotoUrl ?? _bootFlags.googlePhotoUrl;
+  DriveStorageQuota? get driveQuota =>
+      _drive.lastQuota ?? _bootFlags.cachedQuota;
   bool get isDriveConnected =>
       _drive.isSignedIn || (_bootFlags.googleEmail?.isNotEmpty ?? false);
-  bool get hasPendingRestore => _pendingRestoreManifestJson != null;
-  String? get pendingRestoreEmail => _pendingRestoreEmail;
+
   String? get rootDriveFolderId =>
       _manifest?.rootDriveFolderId ?? _bootFlags.rootDriveFolderId;
   String? get rootDriveWebViewLink =>
@@ -107,10 +116,20 @@ class VaultController extends ChangeNotifier {
       (rootDriveFolderId != null
           ? 'https://drive.google.com/drive/folders/$rootDriveFolderId'
           : null);
+
+  List<DriveBrowserItem> get allDriveItems =>
+      List<DriveBrowserItem>.unmodifiable(_allDriveItems);
+  bool get allDriveLoading => _allDriveLoading;
+  String? get allDriveError => _allDriveError;
+  bool get allDriveScopeDenied => _allDriveScopeDenied;
+  bool get allDriveHasMore =>
+      _allDriveNextPageToken != null && _allDriveNextPageToken!.isNotEmpty;
+  List<({String? id, String name})> get allDriveBreadcrumbs =>
+      List<({String? id, String name})>.unmodifiable(_allDriveBreadcrumbs);
+
   PasswordGeneratorService get generator => _generator;
   CryptoService get crypto => _crypto;
   SecurityService get security => _security;
-  FaceAuthService get faceAuth => _faceAuth;
   VaultStorageService get storage => _storage;
 
   List<PasswordEntry> get activePasswords =>
@@ -125,8 +144,6 @@ class VaultController extends ChangeNotifier {
       _mediaItems.where((e) => !e.isDeleted).toList();
   List<VaultMediaItem> get deletedMediaItems =>
       _mediaItems.where((e) => e.isDeleted).toList();
-  final Map<String, double> _transferProgress = <String, double>{};
-  final Map<String, bool> _transferIsUpload = <String, bool>{};
 
   double? transferProgressFor(String itemId) => _transferProgress[itemId];
   bool isItemUploading(String itemId) =>
@@ -146,25 +163,13 @@ class VaultController extends ChangeNotifier {
       )
       .toList();
 
-  String? consumeGeneratedPassword() {
-    final val = _generatedPasswordForForm;
-    _generatedPasswordForForm = null;
-    return val;
-  }
-
-  void setGeneratedPasswordForForm(String password) {
-    _generatedPasswordForForm = password;
-    notifyListeners();
-  }
-
-  void clearStatusMessage() {
-    if (_statusMessage == null) return;
-    _statusMessage = null;
+  void clearDriveError() {
+    if (_lastDriveError == null) return;
+    _lastDriveError = null;
     notifyListeners();
   }
 
   /// Runs strictly AFTER the first frame renders.
-  /// Handles App-Lock-OFF auto-unlock via Keystore session key without blocking cold start.
   Future<void> performPostFirstFrameInit() async {
     await _security.setFlagSecure(_bootFlags.screenshotBlockEnabled);
 
@@ -242,13 +247,10 @@ class VaultController extends ChangeNotifier {
   }
 
   // ---------------------------------------------------------------------------
-  // Setup, Unlock, Face Lock, Restore
+  // Master Password Setup, Unlock & Verification (strictly only lock method)
   // ---------------------------------------------------------------------------
 
-  Future<String?> createNewVault({
-    required String masterPassword,
-    required bool tryEnableFaceLock,
-  }) async {
+  Future<String?> createNewVault({required String masterPassword}) async {
     _isBusy = true;
     _statusMessage = null;
     notifyListeners();
@@ -260,8 +262,7 @@ class VaultController extends ChangeNotifier {
         passwordFolders: const <VaultFolder>[],
         updatedAt: now,
       );
-      final payloadJson = payload.toJsonString();
-      final hash = _crypto.sha256HexString(payloadJson);
+      final hash = _crypto.sha256HexString(payload.toJsonString());
       final envelope = await _crypto.encryptJsonMap(
         payload.toJson(),
         bundle.dek,
@@ -290,19 +291,9 @@ class VaultController extends ChangeNotifier {
       _mediaItems = <VaultMediaItem>[];
       _vaultFolders = <VaultFolder>[];
 
-      var faceEnabled = false;
-      if (tryEnableFaceLock) {
-        final caps = await _faceAuth.inspectCapabilities();
-        if (caps.supportsAppFacePrompt) {
-          await _security.saveFaceDek(_crypto.encodeKeyBase64(bundle.dek));
-          faceEnabled = true;
-        }
-      }
-
       _bootFlags = _bootFlags.copyWith(
         isVaultSetup: true,
         appLockEnabled: true,
-        faceLockEnabled: faceEnabled,
       );
       await _storage.saveBootFlags(_bootFlags);
       _gate = AppAuthGate.unlocked;
@@ -322,7 +313,7 @@ class VaultController extends ChangeNotifier {
     try {
       final manifest = _manifest ?? await _storage.loadManifest();
       if (manifest == null) {
-        return strings.noBackupFound;
+        return strings.wrongMasterPassword;
       }
       final dek = await _crypto.unlockWithMasterPassword(
         masterPassword: masterPassword,
@@ -347,195 +338,33 @@ class VaultController extends ChangeNotifier {
     }
   }
 
-  Future<FaceAuthResult> unlockWithFace() async {
-    if (!_bootFlags.faceLockEnabled) {
-      return const FaceAuthResult(status: FaceAuthStatus.unavailable);
-    }
-    final result = await _faceAuth.authenticateFace(
-      localizedReason: strings.faceLockPromptReason,
-      promptHint: strings.faceLockHint,
-      cancelLabel: strings.cancel,
-    );
-    if (!result.isSuccess) return result;
-
-    final encoded = await _security.readFaceDek();
+  /// Verifies the app-open Master Password via stored PBKDF2 salt + KEK wrapped DEK
+  /// before revealing an already-saved password. Never uses plain-text comparison.
+  Future<bool> verifyMasterPassword(
+    String masterPassword, {
+    bool useIsolate = true,
+  }) async {
+    if (masterPassword.isEmpty) return false;
     final manifest = _manifest ?? await _storage.loadManifest();
-    if (encoded == null || encoded.isEmpty || manifest == null) {
-      return const FaceAuthResult(status: FaceAuthStatus.unavailable);
-    }
-    final candidate = _crypto.decodeKeyBase64(encoded);
-    final valid = await _crypto.verifyDek(
-      candidate,
-      manifest.verificationToken,
-    );
-    if (!valid) {
-      _crypto.wipeKey(candidate);
-      await _security.wipeFaceDek();
-      _bootFlags = _bootFlags.copyWith(faceLockEnabled: false);
-      await _storage.saveBootFlags(_bootFlags);
-      notifyListeners();
-      return const FaceAuthResult(status: FaceAuthStatus.failed);
-    }
-
-    _manifest = manifest;
-    _dek = candidate;
-    await _loadUnlockedLocalData();
-    _gate = AppAuthGate.unlocked;
-    notifyListeners();
-    unawaited(_maybeSyncAfterUnlock());
-    return result;
-  }
-
-  String messageForFaceAuthResult(FaceAuthResult result) {
-    switch (result.status) {
-      case FaceAuthStatus.success:
-        return '';
-      case FaceAuthStatus.canceled:
-        return strings.faceLockCanceled;
-      case FaceAuthStatus.unavailable:
-        return strings.faceLockUnavailable;
-      case FaceAuthStatus.notEnrolled:
-        return strings.faceLockNotEnrolled;
-      case FaceAuthStatus.lockedOut:
-        return strings.faceLockLockedOut;
-      case FaceAuthStatus.osRestricted:
-        return strings.faceLockOsRestricted;
-      case FaceAuthStatus.failed:
-        return strings.faceLockFailed;
-    }
-  }
-
-  /// Step 1 of Restore: sign in to Google and download encrypted manifest + payload.
-  Future<String?> fetchBackupForRestore() async {
-    _isBusy = true;
-    notifyListeners();
+    if (manifest == null) return false;
+    Uint8List? candidate;
     try {
-      final email = await _drive.signInInteractive();
-      final manifestJson = await _drive.readAppDataText(
-        GoogleDriveService.appDataManifestName,
-        allowInteractiveAuth: true,
-      );
-      if (manifestJson == null || manifestJson.trim().isEmpty) {
-        return strings.noBackupFound;
-      }
-      final passwordsJson = await _drive.readAppDataText(
-        GoogleDriveService.appDataPasswordsName,
-        allowInteractiveAuth: true,
-      );
-      _pendingRestoreEmail = email;
-      _pendingRestoreManifestJson = manifestJson;
-      _pendingRestorePasswordsJson = passwordsJson;
-      return null;
-    } on GoogleDriveAuthException catch (e) {
-      return e.isCanceled ? null : e.message;
-    } catch (e) {
-      return e.toString();
-    } finally {
-      _isBusy = false;
-      notifyListeners();
-    }
-  }
-
-  /// Step 2 of Restore: verify Master Password, decrypt passwords + folders, and
-  /// fetch visible `LockDX Vault` metadata only (NEVER auto-download media!).
-  Future<String?> completeRestoreWithPassword(String masterPassword) async {
-    final rawManifest = _pendingRestoreManifestJson;
-    if (rawManifest == null) return strings.noBackupFound;
-
-    _isBusy = true;
-    notifyListeners();
-    try {
-      final decodedManifest = jsonDecode(rawManifest) as Map<String, dynamic>;
-      final manifest = VaultManifest.fromJson(decodedManifest);
-
-      final dek = await _crypto.unlockWithMasterPassword(
+      candidate = await _crypto.unlockWithMasterPassword(
         masterPassword: masterPassword,
         saltBase64: manifest.saltBase64,
         iterations: manifest.pbkdf2Iterations,
         wrappedDek: manifest.wrappedDek,
         verificationToken: manifest.verificationToken,
+        useIsolate: useIsolate,
       );
-
-      var restoredPasswords = <PasswordEntry>[];
-      var restoredPasswordFolders = <VaultFolder>[];
-      final rawPasswords = _pendingRestorePasswordsJson;
-      if (rawPasswords != null && rawPasswords.trim().isNotEmpty) {
-        final decryptedMap = await _crypto.decryptJsonMap(rawPasswords, dek);
-        final payload = EncryptedVaultPayload.fromJson(decryptedMap);
-        restoredPasswords = payload.passwords;
-        restoredPasswordFolders = payload.passwordFolders;
-        await _storage.saveEncryptedPasswordsEnvelope(rawPasswords);
-      } else {
-        final emptyPayload = EncryptedVaultPayload(
-          passwords: const <PasswordEntry>[],
-          passwordFolders: const <VaultFolder>[],
-          updatedAt: DateTime.now().toUtc(),
-        );
-        final env = await _crypto.encryptJsonMap(emptyPayload.toJson(), dek);
-        await _storage.saveEncryptedPasswordsEnvelope(env);
-      }
-
-      // Fetch visible Vault metadata ONLY (zero auto-downloads!).
-      var restoredMedia = <VaultMediaItem>[];
-      var restoredVaultFolders = <VaultFolder>[];
-      var updatedManifest = manifest;
-      try {
-        final tree = await _drive.fetchVaultMetadataTree(
-          cachedRootId: manifest.rootDriveFolderId,
-          cachedDefaultIds: manifest.defaultDriveFolders,
-        );
-        _rootDriveWebViewLink = tree.rootWebViewLink;
-        restoredMedia = tree.files;
-        restoredVaultFolders = tree.folders;
-        updatedManifest = manifest.copyWith(
-          rootDriveFolderId: tree.rootFolderId,
-          defaultDriveFolders: tree.defaultFolderIds,
-        );
-      } catch (_) {
-        // Password restore already succeeded even if visible Drive tree fetch had a hiccup.
-      }
-
-      await _storage.saveManifest(updatedManifest);
-      await _storage.saveMediaIndex(
-        items: restoredMedia,
-        vaultFolders: restoredVaultFolders,
-      );
-
-      _manifest = updatedManifest;
-      _dek = dek;
-      _passwords = restoredPasswords;
-      _passwordFolders = restoredPasswordFolders;
-      _mediaItems = restoredMedia;
-      _vaultFolders = restoredVaultFolders;
-
-      _pendingRestoreManifestJson = null;
-      _pendingRestorePasswordsJson = null;
-
-      _bootFlags = _bootFlags.copyWith(
-        isVaultSetup: true,
-        googleEmail: _pendingRestoreEmail ?? _drive.currentEmail,
-        lastSyncedAtMs: DateTime.now().toUtc().millisecondsSinceEpoch,
-        rootDriveFolderId: updatedManifest.rootDriveFolderId,
-      );
-      _pendingRestoreEmail = null;
-      await _storage.saveBootFlags(_bootFlags);
-      _gate = AppAuthGate.unlocked;
-      return null;
+      return true;
     } on InvalidMasterPasswordException {
-      return strings.wrongMasterPassword;
-    } catch (e) {
-      return e.toString();
+      return false;
+    } catch (_) {
+      return false;
     } finally {
-      _isBusy = false;
-      notifyListeners();
+      _crypto.wipeKey(candidate);
     }
-  }
-
-  void cancelPendingRestore() {
-    _pendingRestoreEmail = null;
-    _pendingRestoreManifestJson = null;
-    _pendingRestorePasswordsJson = null;
-    notifyListeners();
   }
 
   Future<void> _loadUnlockedLocalData() async {
@@ -571,8 +400,7 @@ class VaultController extends ChangeNotifier {
       passwordFolders: _passwordFolders,
       updatedAt: now,
     );
-    final payloadJson = payload.toJsonString();
-    final hash = _crypto.sha256HexString(payloadJson);
+    final hash = _crypto.sha256HexString(payload.toJsonString());
     final envelope = await _crypto.encryptJsonMap(payload.toJson(), dek);
 
     _manifest = manifest.copyWith(updatedAt: now, lastPayloadHash: hash);
@@ -670,13 +498,6 @@ class VaultController extends ChangeNotifier {
     await _persistPasswordsLocallyAndScheduleSync();
   }
 
-  Future<void> importPasswordEntries(List<PasswordEntry> entries) async {
-    if (entries.isEmpty) return;
-    _passwords = <PasswordEntry>[...entries, ..._passwords];
-    notifyListeners();
-    await _persistPasswordsLocallyAndScheduleSync();
-  }
-
   Future<VaultFolder> createFolder({
     required String name,
     required VaultFolderScope scope,
@@ -698,8 +519,8 @@ class VaultController extends ChangeNotifier {
           name.trim(),
           parentFolderId: rootId,
         );
-      } catch (_) {
-        // Folder will be created on next Drive sync.
+      } catch (e) {
+        _lastDriveError = e.toString();
       }
     }
 
@@ -753,7 +574,10 @@ class VaultController extends ChangeNotifier {
       if (folder.driveFolderId != null && _drive.isSignedIn) {
         try {
           await _drive.renameDriveItem(folder.driveFolderId!, trimmed);
-        } catch (_) {}
+        } catch (e) {
+          _lastDriveError = e.toString();
+          notifyListeners();
+        }
       }
     }
   }
@@ -815,13 +639,18 @@ class VaultController extends ChangeNotifier {
               );
             }
           }
-        } catch (_) {}
+        } catch (e) {
+          _lastDriveError = e.toString();
+        }
       }
       if (folder.driveFolderId != null) {
         try {
           await _drive.trashDriveItem(folder.driveFolderId!, trashed: true);
-        } catch (_) {}
+        } catch (e) {
+          _lastDriveError = e.toString();
+        }
       }
+      notifyListeners();
     }
   }
 
@@ -849,7 +678,6 @@ class VaultController extends ChangeNotifier {
     notifyListeners();
     await _persistMediaIndexLocally();
 
-    // Auto-sync ONLY small Documents (<= 5 MB). Photos/Videos/large docs stay manual!
     if (item.isAutoSyncEligible && _drive.isSignedIn) {
       unawaited(uploadVaultItem(item, isAutoSync: true));
     }
@@ -877,7 +705,10 @@ class VaultController extends ChangeNotifier {
     if (updated.driveFileId != null && _drive.isSignedIn) {
       try {
         await _drive.renameDriveItem(updated.driveFileId!, newName);
-      } catch (_) {}
+      } catch (e) {
+        _lastDriveError = e.toString();
+        notifyListeners();
+      }
     }
   }
 
@@ -913,7 +744,10 @@ class VaultController extends ChangeNotifier {
             previousParentId: prevParent,
           );
         }
-      } catch (_) {}
+      } catch (e) {
+        _lastDriveError = e.toString();
+        notifyListeners();
+      }
     }
   }
 
@@ -1014,9 +848,8 @@ class VaultController extends ChangeNotifier {
             message: 'Sign in to Google Drive to sync.',
           );
         }
-        final email = await _drive.signInInteractive();
-        _bootFlags = _bootFlags.copyWith(googleEmail: email);
-        await _storage.saveBootFlags(_bootFlags);
+        final profile = await _drive.signInInteractive();
+        await _applyProfileToBootFlags(profile);
       }
 
       final file = File(item.localPath!);
@@ -1067,12 +900,14 @@ class VaultController extends ChangeNotifier {
           .toList();
       _transferProgress.remove(item.id);
       _transferIsUpload.remove(item.id);
+      _lastDriveError = null;
       await _persistMediaIndexLocally();
       notifyListeners();
       return SyncOperationResult(success: true, message: strings.synced);
     } catch (e) {
       _transferProgress.remove(item.id);
       _transferIsUpload.remove(item.id);
+      _lastDriveError = e.toString();
       final errored = item.copyWith(syncStatus: SyncStatus.error);
       _mediaItems = _mediaItems
           .map((i) => i.id == item.id ? errored : i)
@@ -1114,9 +949,8 @@ class VaultController extends ChangeNotifier {
     }
     try {
       if (!_drive.isSignedIn) {
-        final email = await _drive.signInInteractive();
-        _bootFlags = _bootFlags.copyWith(googleEmail: email);
-        await _storage.saveBootFlags(_bootFlags);
+        final profile = await _drive.signInInteractive();
+        await _applyProfileToBootFlags(profile);
       }
       _transferProgress[item.id] = 0.0;
       _transferIsUpload[item.id] = false;
@@ -1142,6 +976,7 @@ class VaultController extends ChangeNotifier {
       );
       _transferProgress.remove(item.id);
       _transferIsUpload.remove(item.id);
+      _lastDriveError = null;
       final updated = item.copyWith(
         localPath: destPath,
         syncStatus: SyncStatus.synced,
@@ -1156,6 +991,7 @@ class VaultController extends ChangeNotifier {
     } catch (e) {
       _transferProgress.remove(item.id);
       _transferIsUpload.remove(item.id);
+      _lastDriveError = e.toString();
       notifyListeners();
       return SyncOperationResult(success: false, message: e.toString());
     }
@@ -1190,7 +1026,10 @@ class VaultController extends ChangeNotifier {
     if (item.driveFileId != null && _drive.isSignedIn) {
       try {
         await _drive.trashDriveItem(item.driveFileId!, trashed: true);
-      } catch (_) {}
+      } catch (e) {
+        _lastDriveError = e.toString();
+        notifyListeners();
+      }
     }
   }
 
@@ -1208,7 +1047,10 @@ class VaultController extends ChangeNotifier {
     if (item.driveFileId != null && _drive.isSignedIn) {
       try {
         await _drive.trashDriveItem(item.driveFileId!, trashed: false);
-      } catch (_) {}
+      } catch (e) {
+        _lastDriveError = e.toString();
+        notifyListeners();
+      }
     }
   }
 
@@ -1221,31 +1063,155 @@ class VaultController extends ChangeNotifier {
     if (item.driveFileId != null && _drive.isSignedIn) {
       try {
         await _drive.deleteDriveItemPermanently(item.driveFileId!);
-      } catch (_) {}
+      } catch (e) {
+        _lastDriveError = e.toString();
+        notifyListeners();
+      }
     }
   }
 
   // ---------------------------------------------------------------------------
-  // Google Sign-In & Sync (Low Battery / Low Data Rules)
+  // Optional Read-Only "All Drive" Browser (on-demand drive.readonly scope)
   // ---------------------------------------------------------------------------
+
+  Future<void> loadAllDriveFolder({
+    String? parentId,
+    String? folderName,
+    bool loadMore = false,
+  }) async {
+    if (_allDriveLoading) return;
+    _allDriveLoading = true;
+    _allDriveError = null;
+    _allDriveScopeDenied = false;
+    notifyListeners();
+
+    try {
+      final token = loadMore ? _allDriveNextPageToken : null;
+      final page = await _drive.listAllDriveFiles(
+        parentFolderId: parentId,
+        pageToken: token,
+      );
+      if (loadMore) {
+        _allDriveItems = <DriveBrowserItem>[..._allDriveItems, ...page.items];
+      } else {
+        _allDriveItems = page.items;
+        if (parentId == null) {
+          _allDriveBreadcrumbs = <({String? id, String name})>[
+            (id: null, name: 'My Drive'),
+          ];
+        } else {
+          final existingIdx = _allDriveBreadcrumbs.indexWhere(
+            (b) => b.id == parentId,
+          );
+          if (existingIdx >= 0) {
+            _allDriveBreadcrumbs = _allDriveBreadcrumbs.sublist(
+              0,
+              existingIdx + 1,
+            );
+          } else {
+            _allDriveBreadcrumbs = <({String? id, String name})>[
+              ..._allDriveBreadcrumbs,
+              (id: parentId, name: folderName ?? 'Folder'),
+            ];
+          }
+        }
+      }
+      _allDriveNextPageToken = page.nextPageToken;
+    } on GoogleDriveAuthException catch (e) {
+      _allDriveScopeDenied = e.isReadOnlyDenied;
+      _allDriveError = e.isCanceled ? null : e.message;
+    } catch (e) {
+      _allDriveError = e.toString();
+    } finally {
+      _allDriveLoading = false;
+      notifyListeners();
+    }
+  }
+
+  Future<void> navigateUpAllDrive() async {
+    if (_allDriveBreadcrumbs.length <= 1) return;
+    final parent = _allDriveBreadcrumbs[_allDriveBreadcrumbs.length - 2];
+    await loadAllDriveFolder(parentId: parent.id, folderName: parent.name);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Google Account Sign-In, Switch, Quota & Sync
+  // ---------------------------------------------------------------------------
+
+  Future<void> _applyProfileToBootFlags(DriveAccountProfile profile) async {
+    _bootFlags = _bootFlags.copyWith(
+      googleEmail: profile.email ?? _bootFlags.googleEmail,
+      googleDisplayName: profile.displayName ?? _bootFlags.googleDisplayName,
+      googlePhotoUrl: profile.photoUrl ?? _bootFlags.googlePhotoUrl,
+      driveQuotaUsedBytes:
+          profile.quota?.usageBytes ?? _bootFlags.driveQuotaUsedBytes,
+      driveQuotaLimitBytes:
+          profile.quota?.limitBytes ?? _bootFlags.driveQuotaLimitBytes,
+    );
+    await _storage.saveBootFlags(_bootFlags);
+  }
 
   Future<String?> connectGoogleDrive() async {
     _isBusy = true;
+    _lastDriveError = null;
     notifyListeners();
     try {
-      final email = await _drive.signInInteractive();
-      _bootFlags = _bootFlags.copyWith(googleEmail: email);
-      await _storage.saveBootFlags(_bootFlags);
-      await syncNow(force: true);
+      final profile = await _drive.signInInteractive();
+      await _applyProfileToBootFlags(profile);
+      notifyListeners();
+      // Immediately fetch encrypted passwords + LockDX Vault metadata from Drive.
+      final syncRes = await syncNow(force: true);
+      if (!syncRes.success && !syncRes.skipped) {
+        _lastDriveError = syncRes.message;
+      }
       return null;
     } on GoogleDriveAuthException catch (e) {
       if (e.isCanceled) return null;
       final sha1 = await _security.getSigningSha1();
-      if (sha1.isNotEmpty && !e.message.contains(sha1)) {
-        return '${e.message}\n\nPackage: com.ajaydx.lockdx\nAPK SHA-1: $sha1';
-      }
+      final msg = sha1.isNotEmpty && !e.message.contains(sha1)
+          ? '${e.message}\n\nPackage: com.ajaydx.lockdx\nAPK SHA-1: $sha1'
+          : e.message;
+      _lastDriveError = msg;
+      return msg;
+    } catch (e) {
+      final msg = e.toString();
+      _lastDriveError = msg;
+      return msg;
+    } finally {
+      _isBusy = false;
+      notifyListeners();
+    }
+  }
+
+  Future<String?> switchGoogleAccount() async {
+    _isBusy = true;
+    _lastDriveError = null;
+    _allDriveItems = <DriveBrowserItem>[];
+    _allDriveNextPageToken = null;
+    _allDriveError = null;
+    _allDriveScopeDenied = false;
+    notifyListeners();
+    try {
+      final profile = await _drive.switchAccount();
+      _bootFlags = _bootFlags.copyWith(
+        googleEmail: profile.email,
+        googleDisplayName: profile.displayName,
+        googlePhotoUrl: profile.photoUrl,
+        driveQuotaUsedBytes: profile.quota?.usageBytes,
+        driveQuotaLimitBytes: profile.quota?.limitBytes,
+        lastSyncedAtMs: null,
+        rootDriveFolderId: null,
+      );
+      await _storage.saveBootFlags(_bootFlags);
+      notifyListeners();
+      await syncNow(force: true);
+      return null;
+    } on GoogleDriveAuthException catch (e) {
+      if (e.isCanceled) return null;
+      _lastDriveError = e.message;
       return e.message;
     } catch (e) {
+      _lastDriveError = e.toString();
       return e.toString();
     } finally {
       _isBusy = false;
@@ -1253,11 +1219,38 @@ class VaultController extends ChangeNotifier {
     }
   }
 
+  Future<void> refreshAccountQuota() async {
+    if (!isDriveConnected) return;
+    try {
+      if (!_drive.isSignedIn) {
+        final silent = await _drive.restoreSessionSilently();
+        if (silent == null) return;
+      }
+      final profile = await _drive.fetchAccountProfileAndQuota();
+      await _applyProfileToBootFlags(profile);
+      _lastDriveError = null;
+      notifyListeners();
+    } catch (e) {
+      _lastDriveError = e.toString();
+      notifyListeners();
+    }
+  }
+
   Future<void> signOutGoogleDrive() async {
     _debouncer.cancel();
     await _drive.signOut();
-    await _security.wipeFaceDek();
-    _bootFlags = _bootFlags.copyWith(googleEmail: null, faceLockEnabled: false);
+    _lastDriveError = null;
+    _allDriveItems = <DriveBrowserItem>[];
+    _allDriveNextPageToken = null;
+    _allDriveError = null;
+    _allDriveScopeDenied = false;
+    _bootFlags = _bootFlags.copyWith(
+      googleEmail: null,
+      googleDisplayName: null,
+      googlePhotoUrl: null,
+      driveQuotaUsedBytes: null,
+      driveQuotaLimitBytes: null,
+    );
     await _storage.saveBootFlags(_bootFlags);
     notifyListeners();
   }
@@ -1309,14 +1302,14 @@ class VaultController extends ChangeNotifier {
     }
 
     _isSyncing = true;
+    _lastDriveError = null;
     notifyListeners();
     try {
       if (!_drive.isSignedIn) {
         final silent = await _drive.restoreSessionSilently();
         if (silent == null && force) {
-          final email = await _drive.signInInteractive();
-          _bootFlags = _bootFlags.copyWith(googleEmail: email);
-          await _storage.saveBootFlags(_bootFlags);
+          final profile = await _drive.signInInteractive();
+          await _applyProfileToBootFlags(profile);
         } else if (silent == null) {
           return const SyncOperationResult(
             success: false,
@@ -1326,7 +1319,13 @@ class VaultController extends ChangeNotifier {
         }
       }
 
-      // 1. Merge remote encrypted passwords if present (updatedAt-wins, never wipes!).
+      // Refresh profile & storageQuota cleanly.
+      try {
+        final profile = await _drive.fetchAccountProfileAndQuota();
+        await _applyProfileToBootFlags(profile);
+      } catch (_) {}
+
+      // 1. Fetch & merge remote encrypted passwords from drive.appdata (updatedAt-wins).
       final remoteManifestJson = await _drive.readAppDataText(
         GoogleDriveService.appDataManifestName,
       );
@@ -1363,7 +1362,7 @@ class VaultController extends ChangeNotifier {
         }
       }
 
-      // 2. Upload encrypted passwords ONLY if hash actually changed (saves data!).
+      // 2. Upload encrypted passwords ONLY if hash actually changed.
       final payload = EncryptedVaultPayload(
         passwords: _passwords,
         passwordFolders: _passwordFolders,
@@ -1382,7 +1381,7 @@ class VaultController extends ChangeNotifier {
         );
       }
 
-      // 3. Refresh visible `LockDX Vault` metadata only (NEVER auto-download media!).
+      // 3. Refresh visible `LockDX Vault` metadata only (no heavy auto-downloads).
       final tree = await _drive.fetchVaultMetadataTree(
         cachedRootId:
             manifest.rootDriveFolderId ?? _bootFlags.rootDriveFolderId,
@@ -1393,7 +1392,7 @@ class VaultController extends ChangeNotifier {
       _mediaItems = _mergeMediaWithDrive(_mediaItems, tree.files);
       await _persistMediaIndexLocally();
 
-      // 4. Upload eligible small Documents (<= 5 MB) automatically.
+      // 4. Auto-upload small eligible Documents (<= 5 MB).
       final autoDocs = _mediaItems
           .where(
             (i) =>
@@ -1425,14 +1424,31 @@ class VaultController extends ChangeNotifier {
       final nowMs = DateTime.now().toUtc().millisecondsSinceEpoch;
       _bootFlags = _bootFlags.copyWith(
         googleEmail: _drive.currentEmail ?? _bootFlags.googleEmail,
+        googleDisplayName:
+            _drive.currentDisplayName ?? _bootFlags.googleDisplayName,
+        googlePhotoUrl: _drive.currentPhotoUrl ?? _bootFlags.googlePhotoUrl,
+        driveQuotaUsedBytes:
+            _drive.lastQuota?.usageBytes ?? _bootFlags.driveQuotaUsedBytes,
+        driveQuotaLimitBytes:
+            _drive.lastQuota?.limitBytes ?? _bootFlags.driveQuotaLimitBytes,
         lastSyncedAtMs: nowMs,
         rootDriveFolderId: tree.rootFolderId,
       );
       await _storage.saveBootFlags(_bootFlags);
+      _lastDriveError = null;
       return SyncOperationResult(success: true, message: strings.syncSuccess);
     } on GoogleDriveAuthException catch (e) {
+      if (e.isCanceled) {
+        return SyncOperationResult(
+          success: false,
+          skipped: true,
+          message: e.message,
+        );
+      }
+      _lastDriveError = e.message;
       return SyncOperationResult(success: false, message: e.message);
     } catch (e) {
+      _lastDriveError = e.toString();
       return SyncOperationResult(success: false, message: e.toString());
     } finally {
       _isSyncing = false;
@@ -1493,8 +1509,6 @@ class VaultController extends ChangeNotifier {
         );
       }
     }
-    // Keep any remaining local folders that were deleted externally? Wait: drop stale if not found?
-    // Safe choice: keep them without driveFolderId so user never silently loses organization.
     for (final remaining in byDriveId.values) {
       result.add(remaining.copyWith(driveFolderId: null));
     }
@@ -1537,7 +1551,6 @@ class VaultController extends ChangeNotifier {
       }
     }
 
-    // Items deleted externally on Drive: keep local copy safely marked localOnly.
     for (final orphan in byDriveId.values) {
       if (orphan.hasLocalCopy) {
         result.add(
@@ -1597,12 +1610,6 @@ class VaultController extends ChangeNotifier {
     await _storage.saveBootFlags(_bootFlags);
   }
 
-  Future<void> setFaceAutoPrompt(bool enabled) async {
-    _bootFlags = _bootFlags.copyWith(faceAutoPrompt: enabled);
-    notifyListeners();
-    await _storage.saveBootFlags(_bootFlags);
-  }
-
   Future<void> setAppLockEnabled(bool enabled) async {
     if (!enabled && _dek != null) {
       await _security.saveSessionDek(_crypto.encodeKeyBase64(_dek!));
@@ -1614,46 +1621,6 @@ class VaultController extends ChangeNotifier {
     await _storage.saveBootFlags(_bootFlags);
   }
 
-  /// Enables Face Lock after verifying the Master Password and storing the DEK
-  /// inside Android Keystore-backed `flutter_secure_storage`.
-  Future<String?> enableFaceLockWithMasterPassword(
-    String masterPassword,
-  ) async {
-    final manifest = _manifest ?? await _storage.loadManifest();
-    if (manifest == null) return strings.wrongMasterPassword;
-    try {
-      final verifiedDek = await _crypto.unlockWithMasterPassword(
-        masterPassword: masterPassword,
-        saltBase64: manifest.saltBase64,
-        iterations: manifest.pbkdf2Iterations,
-        wrappedDek: manifest.wrappedDek,
-        verificationToken: manifest.verificationToken,
-      );
-      try {
-        await _security.saveFaceDek(_crypto.encodeKeyBase64(verifiedDek));
-      } finally {
-        _crypto.wipeKey(verifiedDek);
-      }
-      _bootFlags = _bootFlags.copyWith(faceLockEnabled: true);
-      await _storage.saveBootFlags(_bootFlags);
-      notifyListeners();
-      return null;
-    } on InvalidMasterPasswordException {
-      return strings.wrongMasterPassword;
-    } catch (e) {
-      return e.toString();
-    }
-  }
-
-  Future<void> disableFaceLock() async {
-    await _security.wipeFaceDek();
-    _bootFlags = _bootFlags.copyWith(faceLockEnabled: false);
-    await _storage.saveBootFlags(_bootFlags);
-    notifyListeners();
-  }
-
-  /// Instant Master Password change: verifies current password, derives new KEK
-  /// in an isolate, and re-wraps the existing DEK without re-encrypting Vault media!
   Future<String?> changeMasterPassword({
     required String currentPassword,
     required String newPassword,
@@ -1711,154 +1678,6 @@ class VaultController extends ChangeNotifier {
     );
   }
 
-  // ---------------------------------------------------------------------------
-  // Zero-Login Encrypted `.lockdx` Backup & Restore (Google Drive App / Files)
-  // ---------------------------------------------------------------------------
-
-  ParsedBackupFile? _pendingBackupFile;
-  bool get hasPendingBackupFile => _pendingBackupFile != null;
-
-  /// Creates one AES-256-GCM encrypted `.lockdx` backup file containing the
-  /// wrapped DEK manifest, encrypted passwords/folders/notes/Recycle Bin, and
-  /// encrypted Vault custom folder metadata.
-  Future<File> exportEncryptedBackupFile() async {
-    final dek = _dek;
-    final manifest = _manifest ?? await _storage.loadManifest();
-    if (dek == null || manifest == null) {
-      throw StateError('Unlock your vault before creating a backup.');
-    }
-    final content = await BackupFileService.buildEncryptedBackupJson(
-      crypto: _crypto,
-      dek: dek,
-      manifest: manifest,
-      passwords: _passwords,
-      passwordFolders: _passwordFolders,
-      vaultFolders: _vaultFolders,
-    );
-    return BackupFileService.writeTempBackupFile(content: content);
-  }
-
-  /// Validates and stages a `.lockdx` file selected from Google Drive or phone storage.
-  String? stageBackupFileForRestore(String rawJson) {
-    try {
-      _pendingBackupFile = BackupFileService.parseBackupJson(rawJson);
-      notifyListeners();
-      return null;
-    } on InvalidBackupFileException {
-      return strings.invalidBackupFile;
-    } catch (_) {
-      return strings.invalidBackupFile;
-    }
-  }
-
-  void clearPendingBackupFile() {
-    _pendingBackupFile = null;
-    notifyListeners();
-  }
-
-  /// Verifies [masterPassword] against the staged `.lockdx` file and restores
-  /// passwords, password folders, Recycle Bin, and Vault folder metadata.
-  /// If already unlocked, safely merges entries by `updatedAt` without wiping data.
-  Future<String?> completeRestoreFromFile(
-    String masterPassword, {
-    String? rawJsonOverride,
-    bool useIsolate = true,
-  }) async {
-    final parsed = rawJsonOverride != null
-        ? BackupFileService.parseBackupJson(rawJsonOverride)
-        : _pendingBackupFile;
-    if (parsed == null) return strings.invalidBackupFile;
-
-    _isBusy = true;
-    notifyListeners();
-    try {
-      final backupDek = await _crypto.unlockWithMasterPassword(
-        masterPassword: masterPassword,
-        saltBase64: parsed.manifest.saltBase64,
-        iterations: parsed.manifest.pbkdf2Iterations,
-        wrappedDek: parsed.manifest.wrappedDek,
-        verificationToken: parsed.manifest.verificationToken,
-        useIsolate: useIsolate,
-      );
-
-      final decryptedMap = await _crypto.decryptJsonMap(
-        parsed.encryptedPasswordsEnvelope,
-        backupDek,
-        useIsolate: useIsolate,
-      );
-      final payload = EncryptedVaultPayload.fromJson(decryptedMap);
-
-      var restoredVaultFolders = <VaultFolder>[];
-      final vfEnv = parsed.encryptedVaultFoldersEnvelope;
-      if (vfEnv != null && vfEnv.trim().isNotEmpty) {
-        try {
-          final vfMap = await _crypto.decryptJsonMap(
-            vfEnv,
-            backupDek,
-            useIsolate: useIsolate,
-          );
-          final rawVf =
-              (vfMap['vaultFolders'] as List<dynamic>?) ?? const <dynamic>[];
-          restoredVaultFolders = rawVf
-              .whereType<Map<String, dynamic>>()
-              .map(VaultFolder.fromJson)
-              .toList();
-        } catch (_) {
-          // Keep empty if optional metadata missing.
-        }
-      }
-
-      if (isUnlocked && _dek != null && _manifest != null) {
-        // Safe merge into currently unlocked vault (never wipes existing entries).
-        _passwords = _mergePasswordsByUpdatedAt(_passwords, payload.passwords);
-        _passwordFolders = _mergeFoldersByUpdatedAt(
-          _passwordFolders,
-          payload.passwordFolders,
-        );
-        _vaultFolders = _mergeFoldersByUpdatedAt(
-          _vaultFolders,
-          restoredVaultFolders,
-        );
-        _crypto.wipeKey(backupDek);
-        await _persistPasswordsLocallyAndScheduleSync();
-        await _persistMediaIndexLocally();
-      } else {
-        // Fresh device / locked restore.
-        final now = DateTime.now().toUtc();
-        final newManifest = parsed.manifest.copyWith(updatedAt: now);
-        await _storage.saveManifest(newManifest);
-        await _storage.saveEncryptedPasswordsEnvelope(
-          parsed.encryptedPasswordsEnvelope,
-        );
-        await _storage.saveMediaIndex(
-          items: _mediaItems,
-          vaultFolders: restoredVaultFolders,
-        );
-        _manifest = newManifest;
-        _dek = backupDek;
-        _passwords = payload.passwords;
-        _passwordFolders = payload.passwordFolders;
-        _vaultFolders = restoredVaultFolders;
-        _bootFlags = _bootFlags.copyWith(
-          isVaultSetup: true,
-          lastSyncedAtMs: now.millisecondsSinceEpoch,
-        );
-        await _storage.saveBootFlags(_bootFlags);
-        _gate = AppAuthGate.unlocked;
-      }
-
-      _pendingBackupFile = null;
-      return null;
-    } on InvalidMasterPasswordException {
-      return strings.wrongMasterPassword;
-    } catch (e) {
-      return e.toString();
-    } finally {
-      _isBusy = false;
-      notifyListeners();
-    }
-  }
-
   Future<void> wipeLocalVault() async {
     _debouncer.cancel();
     _crypto.wipeKey(_dek);
@@ -1868,6 +1687,9 @@ class VaultController extends ChangeNotifier {
     _passwordFolders = <VaultFolder>[];
     _vaultFolders = <VaultFolder>[];
     _mediaItems = <VaultMediaItem>[];
+    _allDriveItems = <DriveBrowserItem>[];
+    _allDriveError = null;
+    _lastDriveError = null;
     await _security.wipeAllKeystoreSecrets();
     await _storage.wipeAllLocalVaultData();
     await _drive.signOut();

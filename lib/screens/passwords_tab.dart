@@ -290,84 +290,101 @@ class _PasswordsTabState extends State<PasswordsTab> {
           ),
           const SizedBox(height: 8),
           Expanded(
-            child: rows.isEmpty
-                ? _EmptyPasswordsState(
-                    title: s.noPasswordsYet,
-                    subtitle: s.noPasswordsHint,
-                  )
-                : ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 92),
-                    itemCount: rows.length,
-                    itemBuilder: (context, idx) {
-                      final row = rows[idx];
-                      if (row.isHeader) {
-                        return Padding(
-                          padding: const EdgeInsets.fromLTRB(4, 10, 4, 8),
-                          child: Row(
-                            children: <Widget>[
-                              Text(
-                                row.headerTitle!,
-                                style: TextStyle(
-                                  color: c.textSecondary,
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: 0.3,
+            child: RefreshIndicator(
+              onRefresh: () async {
+                final res = await ctrl.syncNow(force: true);
+                if (!context.mounted) return;
+                if (!res.success && !res.skipped) {
+                  ScaffoldMessenger.of(context)
+                      .showSnackBar(SnackBar(content: Text(res.message)));
+                }
+              },
+              child: rows.isEmpty
+                  ? ListView(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      children: <Widget>[
+                        const SizedBox(height: 60),
+                        _EmptyPasswordsState(
+                          title: s.noPasswordsYet,
+                          subtitle: s.noPasswordsHint,
+                        ),
+                      ],
+                    )
+                  : ListView.builder(
+                      physics: const AlwaysScrollableScrollPhysics(),
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 92),
+                      itemCount: rows.length,
+                      itemBuilder: (context, idx) {
+                        final row = rows[idx];
+                        if (row.isHeader) {
+                          return Padding(
+                            padding: const EdgeInsets.fromLTRB(4, 10, 4, 8),
+                            child: Row(
+                              children: <Widget>[
+                                Text(
+                                  row.headerTitle!,
+                                  style: TextStyle(
+                                    color: c.textSecondary,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: 0.3,
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                '(${row.count})',
-                                style: TextStyle(color: c.cyan, fontSize: 12),
-                              ),
-                            ],
-                          ),
-                        );
-                      }
+                                const SizedBox(width: 6),
+                                Text(
+                                  '(${row.count})',
+                                  style: TextStyle(color: c.cyan, fontSize: 12),
+                                ),
+                              ],
+                            ),
+                          );
+                        }
 
-                      final entry = row.entry!;
-                      return _PasswordCard(
-                        entry: entry,
-                        folderName: _folderName(entry.folderId),
-                        categoryLabel: s.categoryLabelFor(entry.category),
-                        onTap: () => _openEditor(existing: entry),
-                        onCopyUser: () async {
-                          await ctrl.copySensitive(
-                            entry.username,
-                            sensitive: false,
-                          );
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(s.usernameCopied)),
-                          );
-                        },
-                        onCopyPassword: () async {
-                          await ctrl.copySensitive(entry.password);
-                          if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(s.passwordCopied)),
-                          );
-                        },
-                        onMenuSelected: (action) async {
-                          switch (action) {
-                            case 'rename':
-                              await _showRenameDialog(entry);
-                            case 'move':
-                              await _showMoveFolderDialog(entry);
-                            case 'edit':
-                              await _openEditor(existing: entry);
-                            case 'pin':
-                              await ctrl.togglePinPassword(entry.id);
-                            case 'delete':
-                              await ctrl.softDeletePassword(entry.id);
-                              if (!context.mounted) return;
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text(s.movedToBin)),
-                              );
-                          }
-                        },
-                      );
-                    },
-                  ),
+                        final entry = row.entry!;
+                        return _PasswordCard(
+                          entry: entry,
+                          folderName: _folderName(entry.folderId),
+                          categoryLabel: s.categoryLabelFor(entry.category),
+                          onTap: () => _openEditor(existing: entry),
+                          onCopyUser: () async {
+                            await ctrl.copySensitive(
+                              entry.username,
+                              sensitive: false,
+                            );
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(s.usernameCopied)),
+                            );
+                          },
+                          onCopyPassword: () async {
+                            await ctrl.copySensitive(entry.password);
+                            if (!context.mounted) return;
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text(s.passwordCopied)),
+                            );
+                          },
+                          onMenuSelected: (action) async {
+                            switch (action) {
+                              case 'rename':
+                                await _showRenameDialog(entry);
+                              case 'move':
+                                await _showMoveFolderDialog(entry);
+                              case 'edit':
+                                await _openEditor(existing: entry);
+                              case 'pin':
+                                await ctrl.togglePinPassword(entry.id);
+                              case 'delete':
+                                await ctrl.softDeletePassword(entry.id);
+                                if (!context.mounted) return;
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(content: Text(s.movedToBin)),
+                                );
+                            }
+                          },
+                        );
+                      },
+                    ),
+            ),
           ),
         ],
       ),

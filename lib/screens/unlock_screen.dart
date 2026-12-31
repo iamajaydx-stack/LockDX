@@ -5,8 +5,7 @@ import '../models/vault_models.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ai_mix_widgets.dart';
 
-/// Fast cold-start Unlock Screen: Master Password + Face Lock ONLY.
-/// Strictly zero fingerprint icons, prompts, or labels anywhere.
+/// Fast cold-start Unlock Screen: strictly Master Password only.
 class UnlockScreen extends StatefulWidget {
   const UnlockScreen({super.key, required this.controller});
 
@@ -20,23 +19,13 @@ class _UnlockScreenState extends State<UnlockScreen> {
   final _passwordCtrl = TextEditingController();
   final _passwordFocus = FocusNode();
   bool _obscure = true;
-  bool _faceBusy = false;
   String? _error;
-  String? _faceNotice;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      final flags = widget.controller.bootFlags;
-      if (flags.faceLockEnabled &&
-          flags.faceAutoPrompt &&
-          flags.appLockEnabled) {
-        _triggerFaceLock();
-      } else {
-        _passwordFocus.requestFocus();
-      }
+      if (mounted) _passwordFocus.requestFocus();
     });
   }
 
@@ -47,36 +36,13 @@ class _UnlockScreenState extends State<UnlockScreen> {
     super.dispose();
   }
 
-  Future<void> _triggerFaceLock() async {
-    if (_faceBusy) return;
-    setState(() {
-      _faceBusy = true;
-      _faceNotice = null;
-      _error = null;
-    });
-    final res = await widget.controller.unlockWithFace();
-    if (!mounted) return;
-    setState(() {
-      _faceBusy = false;
-      if (!res.isSuccess) {
-        _faceNotice = widget.controller.messageForFaceAuthResult(res);
-      }
-    });
-    if (!res.isSuccess && mounted) {
-      _passwordFocus.requestFocus();
-    }
-  }
-
   Future<void> _unlockWithPassword() async {
     final pass = _passwordCtrl.text;
     if (pass.isEmpty) {
       setState(() => _error = widget.controller.strings.wrongMasterPassword);
       return;
     }
-    setState(() {
-      _error = null;
-      _faceNotice = null;
-    });
+    setState(() => _error = null);
     final err = await widget.controller.unlockWithPassword(pass);
     if (!mounted) return;
     if (err != null) {
@@ -93,7 +59,6 @@ class _UnlockScreenState extends State<UnlockScreen> {
     final ctrl = widget.controller;
     final s = ctrl.strings;
     final isDark = Theme.of(context).brightness == Brightness.dark;
-    final faceEnabled = ctrl.bootFlags.faceLockEnabled;
 
     return Scaffold(
       appBar: AppBar(
@@ -158,82 +123,6 @@ class _UnlockScreenState extends State<UnlockScreen> {
                     ),
                   ),
                   const SizedBox(height: 24),
-                  if (faceEnabled) ...<Widget>[
-                    AiGradientBorderCard(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 16,
-                        vertical: 13,
-                      ),
-                      radius: 16,
-                      onTap: _faceBusy ? null : _triggerFaceLock,
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: <Widget>[
-                          if (_faceBusy)
-                            SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: c.cyan,
-                              ),
-                            )
-                          else
-                            Icon(
-                              Icons.face_retouching_natural_rounded,
-                              color: c.cyan,
-                              size: 22,
-                            ),
-                          const SizedBox(width: 10),
-                          Text(
-                            s.unlockWithFace,
-                            style: TextStyle(
-                              color: c.textPrimary,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 15,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                  ],
-                  if (_faceNotice != null) ...<Widget>[
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 12,
-                        vertical: 10,
-                      ),
-                      decoration: BoxDecoration(
-                        color: c.warning.withValues(alpha: 0.12),
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(
-                          color: c.warning.withValues(alpha: 0.35),
-                        ),
-                      ),
-                      child: Row(
-                        children: <Widget>[
-                          Icon(
-                            Icons.info_outline_rounded,
-                            color: c.warning,
-                            size: 18,
-                          ),
-                          const SizedBox(width: 8),
-                          Expanded(
-                            child: Text(
-                              _faceNotice!,
-                              style: TextStyle(
-                                color: c.textPrimary,
-                                fontSize: 12.5,
-                                height: 1.35,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 14),
-                  ],
                   TextField(
                     controller: _passwordCtrl,
                     focusNode: _passwordFocus,

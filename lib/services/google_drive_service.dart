@@ -8,15 +8,6 @@ import 'package:http/http.dart' as http;
 
 import '../models/vault_models.dart';
 
-class GoogleDriveAuthException implements Exception {
-  const GoogleDriveAuthException(this.message, {this.isCanceled = false});
-  final String message;
-  final bool isCanceled;
-
-  @override
-  String toString() => message;
-}
-
 class DriveFolderSnapshot {
   const DriveFolderSnapshot({
     required this.rootFolderId,
@@ -115,29 +106,77 @@ class _BearerAuthClient extends http.BaseClient {
   }
 }
 
+class GoogleDriveAuthException implements Exception {
+  const GoogleDriveAuthException(
+    this.message, {
+    this.isCanceled = false,
+    this.statusCode,
+    this.isReadOnlyDenied = false,
+  });
+  final String message;
+  final bool isCanceled;
+  final int? statusCode;
+  final bool isReadOnlyDenied;
+
+  @override
+  String toString() => message;
+}
+
+class DriveBrowsePage {
+  const DriveBrowsePage({required this.items, this.nextPageToken});
+  final List<DriveBrowserItem> items;
+  final String? nextPageToken;
+}
+
+class DriveAccountProfile {
+  const DriveAccountProfile({
+    this.email,
+    this.displayName,
+    this.photoUrl,
+    this.quota,
+  });
+
+  final String? email;
+  final String? displayName;
+  final String? photoUrl;
+  final DriveStorageQuota? quota;
+}
+
 /// Google Drive dual-storage service (zero custom backend server):
 /// - Hidden `appDataFolder` (`drive.appdata`): encrypted manifest + passwords
 /// - Visible `LockDX Vault` (`drive.file`): unencrypted Documents/Photos/Videos/APKs/Other Files
+/// - Optional on-demand read-only browser (`drive.readonly`) ONLY when user taps "All Drive".
 class GoogleDriveService {
   static const List<String> requiredScopes = <String>[
     'https://www.googleapis.com/auth/drive.appdata',
     'https://www.googleapis.com/auth/drive.file',
   ];
+  static const String readOnlyScope =
+      'https://www.googleapis.com/auth/drive.readonly';
 
   static const String appDataManifestName = 'vault_manifest.enc';
   static const String appDataPasswordsName = 'passwords_vault.enc';
   static const String rootVaultFolderName = 'LockDX Vault';
   static const String folderMimeType = 'application/vnd.google-apps.folder';
+  static const String fileListFields =
+      'nextPageToken, files(id, name, mimeType, size, modifiedTime, createdTime, parents, webViewLink, thumbnailLink, iconLink)';
 
   bool _initialized = false;
   String? _currentEmail;
   String? _currentDisplayName;
+  String? _currentPhotoUrl;
+  DriveStorageQuota? _lastQuota;
   String? _cachedAccessToken;
+  String? _cachedReadOnlyToken;
 
   String? get currentEmail => _currentEmail;
   String? get currentDisplayName => _currentDisplayName;
+  String? get currentPhotoUrl => _currentPhotoUrl;
+  DriveStorageQuota? get lastQuota => _lastQuota;
   bool get isSignedIn =>
       _cachedAccessToken != null && _cachedAccessToken!.isNotEmpty;
+  bool get hasReadOnlyToken =>
+      _cachedReadOnlyToken != null && _cachedReadOnlyToken!.isNotEmpty;
 
   Future<void> _ensureInitialized() async {
     if (_initialized) return;
@@ -145,7 +184,28 @@ class GoogleDriveService {
     _initialized = true;
   }
 
-  /// Checks silently for an already-authorized Drive token (no UI popup, no serverClientId).
+  /// Pure JSON parser for Google Drive v3 `files.list` REST responses.
+  static DriveBrowsePage parseFilesListResponse(Map<String, dynamic> json) {
+    final rawFiles = json['files'];
+    final items = <DriveBrowserItem>[];
+    if (rawFiles is List) {
+      for (final raw in rawFiles) {
+        if (raw is Map<String, dynamic>) {
+          final item = DriveBrowserItem.fromJson(raw);
+          if (item.id.isNotEmpty) items.add(item);
+        }
+      }
+    }
+    final nextToken = json['nextPageToken'] as String?;
+    return DriveBrowsePage(
+      items: items,
+      nextPageToken: (nextToken == null || nextToken.isEmpty)
+          ? null
+          : nextToken,
+    );
+  }
+
+  /// Checks silently for an already-authorized Drive token (no UI popup).
   Future<String?> restoreSessionSilently() async {
     try {
       await _ensureInitialized();
@@ -155,8 +215,10 @@ class GoogleDriveService {
         return null;
       }
       _cachedAccessToken = authz.accessToken;
-      if (_currentEmail == null || _currentEmail!.isEmpty) {
-        await _fetchUserProfileFromDrive(_cachedAccessToken!);
+      if (_currentEmail == null ||
+          _currentEmail!.isEmpty ||
+          _lastQuota == null) {
+        await _fetchUserProfileAndQuota(_cachedAccessToken!);
       }
       return _currentEmail ?? 'Google Drive';
     } catch (_) {
@@ -164,11 +226,10 @@ class GoogleDriveService {
     }
   }
 
-  /// Interactive Google Drive OAuth authorization requesting BOTH
+  /// Interactive Google Drive OAuth authorization requesting strictly
   /// `drive.appdata` and `drive.file` scopes via Play Services `AuthorizationClient`.
-  /// Works strictly with Android OAuth Client ID (`com.ajaydx.lockdx` + SHA-1),
-  /// without requiring `serverClientId` or `google-services.json`.
-  Future<String> signInInteractive() async {
+  /// Never requests `drive.readonly` on initial sign-in.
+  Future<DriveAccountProfile> signInInteractive() async {
     try {
       await _ensureInitialized();
       final authz = await GoogleSignIn.instance.authorizationClient
@@ -179,8 +240,7 @@ class GoogleDriveService {
         );
       }
       _cachedAccessToken = authz.accessToken;
-      final email = await _fetchUserProfileFromDrive(authz.accessToken);
-      return email ?? _currentEmail ?? 'Connected Google Account';
+      return await _fetchUserProfileAndQuota(authz.accessToken);
     } on GoogleSignInException catch (e) {
       if (e.code == GoogleSignInExceptionCode.canceled) {
         throw const GoogleDriveAuthException(
@@ -197,12 +257,31 @@ class GoogleDriveService {
     }
   }
 
-  Future<String?> _fetchUserProfileFromDrive(String accessToken) async {
+  /// Signs out current session and opens Google account chooser to switch account.
+  Future<DriveAccountProfile> switchAccount() async {
+    await signOut();
+    return signInInteractive();
+  }
+
+  /// Fetches fresh display name, email, profile photo URL, and Drive storageQuota.
+  Future<DriveAccountProfile> fetchAccountProfileAndQuota({
+    bool allowInteractiveAuth = false,
+  }) async {
+    final token = await _obtainValidToken(
+      allowInteractiveAuth: allowInteractiveAuth,
+    );
+    return _fetchUserProfileAndQuota(token, rethrowErrors: true);
+  }
+
+  Future<DriveAccountProfile> _fetchUserProfileAndQuota(
+    String accessToken, {
+    bool rethrowErrors = false,
+  }) async {
     final httpClient = http.Client();
     try {
       final api = drive.DriveApi(_BearerAuthClient(accessToken, httpClient));
       final about = await api.about.get(
-        $fields: 'user(emailAddress,displayName)',
+        $fields: 'user(emailAddress,displayName,photoLink),storageQuota(usage,limit,usageInDrive)',
       );
       final email = about.user?.emailAddress;
       if (email != null && email.isNotEmpty) {
@@ -212,22 +291,165 @@ class GoogleDriveService {
       if (name != null && name.isNotEmpty) {
         _currentDisplayName = name;
       }
-      return _currentEmail;
-    } catch (_) {
-      return _currentEmail;
+      final photo = about.user?.photoLink;
+      if (photo != null && photo.isNotEmpty) {
+        _currentPhotoUrl = photo;
+      }
+      if (about.storageQuota != null) {
+        _lastQuota = DriveStorageQuota(
+          usageBytes: int.tryParse(about.storageQuota!.usage ?? '0') ?? 0,
+          limitBytes: int.tryParse(about.storageQuota!.limit ?? '0') ?? 0,
+          usageInDriveBytes:
+              int.tryParse(about.storageQuota!.usageInDrive ?? '0') ?? 0,
+        );
+      }
+      return DriveAccountProfile(
+        email: _currentEmail,
+        displayName: _currentDisplayName,
+        photoUrl: _currentPhotoUrl,
+        quota: _lastQuota,
+      );
+    } on drive.DetailedApiRequestError catch (e) {
+      if (rethrowErrors) {
+        throw _mapApiError(e, context: 'Drive quota/profile');
+      }
+      return DriveAccountProfile(
+        email: _currentEmail,
+        displayName: _currentDisplayName,
+        photoUrl: _currentPhotoUrl,
+        quota: _lastQuota,
+      );
+    } catch (e) {
+      if (rethrowErrors) {
+        throw GoogleDriveAuthException('Could not load Google Drive quota: $e');
+      }
+      return DriveAccountProfile(
+        email: _currentEmail,
+        displayName: _currentDisplayName,
+        photoUrl: _currentPhotoUrl,
+        quota: _lastQuota,
+      );
     } finally {
       httpClient.close();
+    }
+  }
+
+  /// On-demand scope upgrade for read-only "All Drive" browser.
+  Future<String> ensureReadOnlyAccess({bool interactive = true}) async {
+    await _ensureInitialized();
+    if (_cachedReadOnlyToken != null && _cachedReadOnlyToken!.isNotEmpty) {
+      return _cachedReadOnlyToken!;
+    }
+    const scopes = <String>[readOnlyScope];
+    final silent = await GoogleSignIn.instance.authorizationClient
+        .authorizationForScopes(scopes);
+    if (silent != null && silent.accessToken.isNotEmpty) {
+      _cachedReadOnlyToken = silent.accessToken;
+      return silent.accessToken;
+    }
+    if (!interactive) {
+      throw const GoogleDriveAuthException(
+        'Enable drive.readonly access to browse all Google Drive files.',
+        isReadOnlyDenied: true,
+      );
+    }
+    try {
+      final authz = await GoogleSignIn.instance.authorizationClient
+          .authorizeScopes(<String>[...requiredScopes, readOnlyScope]);
+      if (authz.accessToken.isEmpty) {
+        throw const GoogleDriveAuthException(
+          'drive.readonly permission was not granted.',
+          isReadOnlyDenied: true,
+        );
+      }
+      _cachedReadOnlyToken = authz.accessToken;
+      _cachedAccessToken ??= authz.accessToken;
+      return authz.accessToken;
+    } on GoogleSignInException catch (e) {
+      if (e.code == GoogleSignInExceptionCode.canceled) {
+        throw const GoogleDriveAuthException(
+          'All Drive permission canceled.',
+          isCanceled: true,
+          isReadOnlyDenied: true,
+        );
+      }
+      throw GoogleDriveAuthException(
+        'All Drive requires the drive.readonly scope enabled in Google Cloud Console OAuth Consent Screen. (${e.description ?? e.code.name})',
+        isReadOnlyDenied: true,
+      );
+    }
+  }
+
+  /// Lists pre-existing regular Google Drive files/folders (read-only view).
+  Future<DriveBrowsePage> listAllDriveFiles({
+    String? parentFolderId,
+    String? pageToken,
+  }) async {
+    final token = await ensureReadOnlyAccess(interactive: true);
+    final parentClause = (parentFolderId == null || parentFolderId.isEmpty)
+        ? "'root' in parents and trashed = false"
+        : "'$parentFolderId' in parents and trashed = false";
+    final queryParams = <String, String>{
+      'q': parentClause,
+      'pageSize': '100',
+      'orderBy': 'folder,name_natural',
+      'fields': fileListFields,
+      if (pageToken != null && pageToken.isNotEmpty) 'pageToken': pageToken,
+    };
+    final uri = Uri.https('www.googleapis.com', '/drive/v3/files', queryParams);
+
+    final client = http.Client();
+    try {
+      final res = await client.get(
+        uri,
+        headers: <String, String>{'Authorization': 'Bearer $token'},
+      );
+      if (res.statusCode == 401) {
+        try {
+          await GoogleSignIn.instance.authorizationClient
+              .clearAuthorizationToken(accessToken: token);
+        } catch (_) {}
+        _cachedReadOnlyToken = null;
+        throw const GoogleDriveAuthException(
+          'Drive session expired (401). Tap Retry to reconnect.',
+          statusCode: 401,
+        );
+      }
+      if (res.statusCode == 403) {
+        _cachedReadOnlyToken = null;
+        throw const GoogleDriveAuthException(
+          'All Drive access denied (403). Enable https://www.googleapis.com/auth/drive.readonly in Google Cloud Console OAuth Consent Screen.',
+          statusCode: 403,
+          isReadOnlyDenied: true,
+        );
+      }
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw GoogleDriveAuthException(
+          'Google Drive returned HTTP ${res.statusCode}. Please try again.',
+          statusCode: res.statusCode,
+        );
+      }
+      final decoded = jsonDecode(res.body) as Map<String, dynamic>;
+      return parseFilesListResponse(decoded);
+    } on SocketException {
+      throw const GoogleDriveAuthException(
+        'No internet connection. Check network and tap Retry.',
+      );
+    } finally {
+      client.close();
     }
   }
 
   Future<void> signOut() async {
     try {
       await _ensureInitialized();
-      if (_cachedAccessToken != null && _cachedAccessToken!.isNotEmpty) {
-        try {
-          await GoogleSignIn.instance.authorizationClient
-              .clearAuthorizationToken(accessToken: _cachedAccessToken!);
-        } catch (_) {}
+      for (final tok in <String?>[_cachedAccessToken, _cachedReadOnlyToken]) {
+        if (tok != null && tok.isNotEmpty) {
+          try {
+            await GoogleSignIn.instance.authorizationClient
+                .clearAuthorizationToken(accessToken: tok);
+          } catch (_) {}
+        }
       }
       await GoogleSignIn.instance.signOut();
     } catch (_) {
@@ -235,7 +457,10 @@ class GoogleDriveService {
     } finally {
       _currentEmail = null;
       _currentDisplayName = null;
+      _currentPhotoUrl = null;
+      _lastQuota = null;
       _cachedAccessToken = null;
+      _cachedReadOnlyToken = null;
     }
   }
 
@@ -287,13 +512,50 @@ class GoogleDriveService {
             allowInteractiveAuth: allowInteractiveAuth,
           );
           final retryApi = drive.DriveApi(_BearerAuthClient(token, httpClient));
-          return await action(retryApi);
+          try {
+            return await action(retryApi);
+          } on drive.DetailedApiRequestError catch (retryError) {
+            throw _mapApiError(retryError);
+          }
         }
-        rethrow;
+        throw _mapApiError(e);
+      } on SocketException {
+        throw const GoogleDriveAuthException(
+          'No internet connection. Check network and tap Retry.',
+        );
       }
     } finally {
       httpClient.close();
     }
+  }
+
+  GoogleDriveAuthException _mapApiError(
+    drive.DetailedApiRequestError e, {
+    String context = 'Google Drive',
+  }) {
+    final code = e.status;
+    if (code == 401) {
+      return GoogleDriveAuthException(
+        '$context authorization expired (401). Tap Retry or sign in again.',
+        statusCode: 401,
+      );
+    }
+    if (code == 403) {
+      return GoogleDriveAuthException(
+        '$context access denied (403). Check Google Drive API & OAuth scopes.',
+        statusCode: 403,
+      );
+    }
+    if (code == 404) {
+      return GoogleDriveAuthException(
+        '$context file or folder was not found on Drive (404).',
+        statusCode: 404,
+      );
+    }
+    return GoogleDriveAuthException(
+      '$context error ($code): ${e.message ?? 'Request failed'}',
+      statusCode: code,
+    );
   }
 
   // ---------------------------------------------------------------------------
@@ -636,7 +898,7 @@ class GoogleDriveService {
             q: "'$parentId' in parents and trashed = false",
             pageSize: 100,
             pageToken: pageToken,
-            $fields: 'nextPageToken, files(id, name, mimeType, size, webViewLink, createdTime, modifiedTime)',
+            $fields: fileListFields,
           );
           for (final f in res.files ?? const <drive.File>[]) {
             final id = f.id;
