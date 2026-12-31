@@ -6,11 +6,7 @@ import '../theme/app_theme.dart';
 
 /// Gradient wordmark (`LockDX`) using ShaderMask — zero blur layers, GPU-light.
 class AiGradientText extends StatelessWidget {
-  const AiGradientText(
-    this.text, {
-    super.key,
-    required this.style,
-  });
+  const AiGradientText(this.text, {super.key, required this.style});
 
   final String text;
   final TextStyle style;
@@ -174,7 +170,9 @@ class AiGradientButton extends StatelessWidget {
                         height: 20,
                         child: CircularProgressIndicator(
                           strokeWidth: 2.2,
-                          valueColor: AlwaysStoppedAnimation<Color>(Colors.white),
+                          valueColor: AlwaysStoppedAnimation<Color>(
+                            Colors.white,
+                          ),
                         ),
                       )
                     : Row(
@@ -302,11 +300,7 @@ class CategoryMonogramBadge extends StatelessWidget {
 
 /// Gradient icon badge for Vault media types (Documents, Photos, Videos).
 class VaultTypeBadge extends StatelessWidget {
-  const VaultTypeBadge({
-    super.key,
-    required this.type,
-    this.size = 44,
-  });
+  const VaultTypeBadge({super.key, required this.type, this.size = 44});
 
   final VaultItemType type;
   final double size;
@@ -344,11 +338,7 @@ class VaultTypeBadge extends StatelessWidget {
 
 /// Password strength meter using AI Mix gradient when strong.
 class AiStrengthBar extends StatelessWidget {
-  const AiStrengthBar({
-    super.key,
-    required this.result,
-    required this.label,
-  });
+  const AiStrengthBar({super.key, required this.result, required this.label});
 
   final PasswordStrengthResult result;
   final String label;
@@ -386,7 +376,9 @@ class AiStrengthBar extends StatelessWidget {
             child: FractionallySizedBox(
               alignment: Alignment.centerLeft,
               widthFactor: result.score.clamp(0.04, 1.0),
-              child: Container(decoration: BoxDecoration(gradient: fillGradient)),
+              child: Container(
+                decoration: BoxDecoration(gradient: fillGradient),
+              ),
             ),
           ),
         ),
@@ -415,11 +407,7 @@ class AiStrengthBar extends StatelessWidget {
 
 /// Crisp status chip for Drive sync status badges.
 class SyncStatusBadge extends StatelessWidget {
-  const SyncStatusBadge({
-    super.key,
-    required this.status,
-    required this.label,
-  });
+  const SyncStatusBadge({super.key, required this.status, required this.label});
 
   final SyncStatus status;
   final String label;

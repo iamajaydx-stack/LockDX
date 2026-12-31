@@ -19,6 +19,7 @@ class PasswordsTab extends StatefulWidget {
 class _PasswordsTabState extends State<PasswordsTab> {
   final _searchCtrl = TextEditingController();
   String _query = '';
+
   /// `null` = All, `'__unfiled__'` = Unfiled, otherwise folder ID.
   String? _selectedFolderFilter;
   PasswordCategory? _selectedCategory;
@@ -44,7 +45,8 @@ class _PasswordsTabState extends State<PasswordsTab> {
         return false;
       }
       if (q.isNotEmpty) {
-        final match = e.title.toLowerCase().contains(q) ||
+        final match =
+            e.title.toLowerCase().contains(q) ||
             e.username.toLowerCase().contains(q) ||
             e.url.toLowerCase().contains(q) ||
             e.notes.toLowerCase().contains(q);
@@ -139,7 +141,8 @@ class _PasswordsTabState extends State<PasswordsTab> {
   }
 
   Future<void> _openEditor({PasswordEntry? existing}) async {
-    final initialFolder = (_selectedFolderFilter != null &&
+    final initialFolder =
+        (_selectedFolderFilter != null &&
             _selectedFolderFilter != '__unfiled__')
         ? _selectedFolderFilter
         : null;
@@ -328,7 +331,10 @@ class _PasswordsTabState extends State<PasswordsTab> {
                         categoryLabel: s.categoryLabelFor(entry.category),
                         onTap: () => _openEditor(existing: entry),
                         onCopyUser: () async {
-                          await ctrl.copySensitive(entry.username, sensitive: false);
+                          await ctrl.copySensitive(
+                            entry.username,
+                            sensitive: false,
+                          );
                           if (!context.mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
                             SnackBar(content: Text(s.usernameCopied)),
@@ -439,7 +445,10 @@ class _PasswordCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final c = context.aiColors;
-    final s = context.findAncestorWidgetOfExactType<PasswordsTab>()?.controller.strings;
+    final s = context
+        .findAncestorWidgetOfExactType<PasswordsTab>()
+        ?.controller
+        .strings;
 
     return Card(
       margin: const EdgeInsets.only(bottom: 10),
@@ -486,7 +495,10 @@ class _PasswordCard extends StatelessWidget {
                         entry.username,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: TextStyle(color: c.textSecondary, fontSize: 12.5),
+                        style: TextStyle(
+                          color: c.textSecondary,
+                          fontSize: 12.5,
+                        ),
                       ),
                     ],
                     const SizedBox(height: 6),
@@ -494,7 +506,11 @@ class _PasswordCard extends StatelessWidget {
                       spacing: 6,
                       runSpacing: 4,
                       children: <Widget>[
-                        _MiniTag(label: folderName, icon: Icons.folder_outlined, color: c.blue),
+                        _MiniTag(
+                          label: folderName,
+                          icon: Icons.folder_outlined,
+                          color: c.blue,
+                        ),
                         _MiniTag(label: categoryLabel, color: c.purple),
                       ],
                     ),
@@ -504,7 +520,11 @@ class _PasswordCard extends StatelessWidget {
               if (entry.username.isNotEmpty)
                 IconButton(
                   tooltip: s?.copyUsername ?? 'Copy Username',
-                  icon: Icon(Icons.person_outline_rounded, size: 20, color: c.textSecondary),
+                  icon: Icon(
+                    Icons.person_outline_rounded,
+                    size: 20,
+                    color: c.textSecondary,
+                  ),
                   onPressed: onCopyUser,
                 ),
               IconButton(
@@ -516,15 +536,25 @@ class _PasswordCard extends StatelessWidget {
                 onSelected: onMenuSelected,
                 icon: Icon(Icons.more_vert_rounded, color: c.textSecondary),
                 itemBuilder: (_) => <PopupMenuEntry<String>>[
-                  PopupMenuItem<String>(value: 'rename', child: Text(s?.rename ?? 'Rename')),
+                  PopupMenuItem<String>(
+                    value: 'rename',
+                    child: Text(s?.rename ?? 'Rename'),
+                  ),
                   PopupMenuItem<String>(
                     value: 'move',
                     child: Text(s?.moveToFolder ?? 'Move to Folder'),
                   ),
-                  PopupMenuItem<String>(value: 'edit', child: Text(s?.edit ?? 'Edit')),
+                  PopupMenuItem<String>(
+                    value: 'edit',
+                    child: Text(s?.edit ?? 'Edit'),
+                  ),
                   PopupMenuItem<String>(
                     value: 'pin',
-                    child: Text(entry.isFavorite ? (s?.unpin ?? 'Unpin') : (s?.pin ?? 'Pin')),
+                    child: Text(
+                      entry.isFavorite
+                          ? (s?.unpin ?? 'Unpin')
+                          : (s?.pin ?? 'Pin'),
+                    ),
                   ),
                   const PopupMenuDivider(),
                   PopupMenuItem<String>(
@@ -607,7 +637,11 @@ class _EmptyPasswordsState extends StatelessWidget {
             Text(
               subtitle,
               textAlign: TextAlign.center,
-              style: TextStyle(color: c.textSecondary, fontSize: 13, height: 1.4),
+              style: TextStyle(
+                color: c.textSecondary,
+                fontSize: 13,
+                height: 1.4,
+              ),
             ),
           ],
         ),

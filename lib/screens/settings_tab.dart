@@ -1,5 +1,10 @@
+import 'dart:convert';
+import 'dart:typed_data';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:intl/intl.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:share_plus/share_plus.dart';
 
 import '../controllers/vault_controller.dart';
 import '../models/vault_models.dart';
@@ -19,6 +24,207 @@ class SettingsTab extends StatelessWidget {
     return '${s.lastSyncedLabel}: ${DateFormat('MMM d, h:mm a').format(local)}';
   }
 
+  Future<void> _handleNoLoginBackup(BuildContext context) async {
+    final s = controller.strings;
+    final c = context.aiColors;
+    try {
+      final file = await controller.exportEncryptedBackupFile();
+      final fileName = file.uri.pathSegments.isNotEmpty
+          ? file.uri.pathSegments.last
+          : 'LockDX-Backup.lockdx';
+      if (!context.mounted) return;
+
+      final action = await showModalBottomSheet<String>(
+        context: context,
+        builder: (ctx) => SafeArea(
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(
+                  s.backupCreatedMsg,
+                  style: const TextStyle(
+                    fontWeight: FontWeight.w800,
+                    fontSize: 16,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  fileName,
+                  style: TextStyle(
+                    color: c.cyan,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                ListTile(
+                  leading: Icon(Icons.share_rounded, color: c.cyan),
+                  title: Text(
+                    s.shareToDriveApp,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  subtitle: Text(
+                    s.t(
+                      'Tap Google Drive in the share menu to save in 1 tap.',
+                      'शेयर मेनू में Google Drive चुनकर 1 टैप में सेव करें।',
+                    ),
+                    style: const TextStyle(fontSize: 12),
+                  ),
+                  onTap: () => Navigator.of(ctx).pop('share'),
+                ),
+                ListTile(
+                  leading: Icon(Icons.save_alt_rounded, color: c.purple),
+                  title: Text(
+                    s.saveToFiles,
+                    style: const TextStyle(fontWeight: FontWeight.w700),
+                  ),
+                  onTap: () => Navigator.of(ctx).pop('save'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+      if (action == 'share') {
+        await SharePlus.instance.share(
+          ShareParams(
+            files: <XFile>[
+              XFile(
+                file.path,
+                name: fileName,
+                mimeType: 'application/octet-stream',
+              ),
+            ],
+            text: 'LockDX encrypted backup ($fileName)',
+          ),
+        );
+      } else if (action == 'save') {
+        if (FilePicker.supportsSaveFileFromStream) {
+          final uri = await FilePicker.saveFileFromStream(
+            fileName: fileName,
+            mimeType: 'application/octet-stream',
+            data: file.openRead().map(
+              (chunk) => chunk is Uint8List ? chunk : Uint8List.fromList(chunk),
+            ),
+          );
+          if (uri != null && context.mounted) {
+            ScaffoldMessenger.of(context)
+                .showSnackBar(SnackBar(content: Text(s.savedToLocation)));
+          }
+        } else {
+          await SharePlus.instance.share(
+            ShareParams(
+              files: <XFile>[
+                XFile(
+                  file.path,
+                  name: fileName,
+                  mimeType: 'application/octet-stream',
+                ),
+              ],
+            ),
+          );
+        }
+      }
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
+  Future<void> _handleRestoreFromBackupFile(BuildContext context) async {
+    final s = controller.strings;
+    try {
+      final picked = await FilePicker.pickFile(type: FileType.any);
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      final raw = utf8.decode(bytes, allowMalformed: true);
+      final stageErr = controller.stageBackupFileForRestore(raw);
+      if (stageErr != null) {
+        if (!context.mounted) return;
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(stageErr)));
+        return;
+      }
+
+      if (!context.mounted) return;
+      final passCtrl = TextEditingController();
+      String? dialogErr;
+      await showDialog<void>(
+        context: context,
+        builder: (ctx) => StatefulBuilder(
+          builder: (ctx, setDialogState) => AlertDialog(
+            title: Text(s.restoreFromBackupFile),
+            content: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: <Widget>[
+                Text(
+                  s.restoreFileSubtitle,
+                  style: const TextStyle(fontSize: 12.5),
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: passCtrl,
+                  obscureText: true,
+                  autofocus: true,
+                  decoration: InputDecoration(labelText: s.masterPasswordLabel),
+                ),
+                if (dialogErr != null) ...<Widget>[
+                  const SizedBox(height: 8),
+                  Text(
+                    dialogErr!,
+                    style: TextStyle(
+                      color: ctx.aiColors.danger,
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            actions: <Widget>[
+              TextButton(
+                onPressed: () {
+                  controller.clearPendingBackupFile();
+                  Navigator.of(ctx).pop();
+                },
+                child: Text(s.cancel),
+              ),
+              FilledButton(
+                onPressed: controller.isBusy
+                    ? null
+                    : () async {
+                        final err = await controller.completeRestoreFromFile(
+                          passCtrl.text,
+                        );
+                        if (err != null) {
+                          setDialogState(() => dialogErr = err);
+                          return;
+                        }
+                        if (ctx.mounted) Navigator.of(ctx).pop();
+                        if (context.mounted) {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            SnackBar(content: Text(s.backupRestoreSuccess)),
+                          );
+                        }
+                      },
+                child: Text(s.restore),
+              ),
+            ],
+          ),
+        ),
+      );
+      passCtrl.dispose();
+    } catch (e) {
+      if (!context.mounted) return;
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
+    }
+  }
+
   Future<void> _handleAppLockToggle(BuildContext context, bool enable) async {
     final s = controller.strings;
     if (!enable) {
@@ -33,7 +239,9 @@ class SettingsTab extends StatelessWidget {
               child: Text(s.cancel),
             ),
             FilledButton(
-              style: FilledButton.styleFrom(backgroundColor: ctx.aiColors.warning),
+              style: FilledButton.styleFrom(
+                backgroundColor: ctx.aiColors.warning,
+              ),
               onPressed: () => Navigator.of(ctx).pop(true),
               child: Text(s.confirm),
             ),
@@ -50,25 +258,24 @@ class SettingsTab extends StatelessWidget {
     if (!enable) {
       await controller.disableFaceLock();
       if (!context.mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.faceLockDisabledMsg)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(s.faceLockDisabledMsg)));
       return;
     }
 
     // Check device face capabilities honestly first.
     final caps = await controller.faceAuth.inspectCapabilities();
     if (!context.mounted) return;
-    if (caps.hasFingerprintFeature && !caps.hasFaceFeature && !caps.hasIrisFeature) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.faceLockOsRestricted)),
-      );
+    if (caps.hasFingerprintFeature &&
+        !caps.hasFaceFeature &&
+        !caps.hasIrisFeature) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(s.faceLockOsRestricted)));
       return;
     }
     if (!caps.canAuthenticateWeak && caps.weakStatus == 'none_enrolled') {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.faceLockNotEnrolled)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(s.faceLockNotEnrolled)));
       return;
     }
 
@@ -81,7 +288,10 @@ class SettingsTab extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: <Widget>[
-            Text(s.verifyPasswordToEnableFace, style: const TextStyle(fontSize: 13)),
+            Text(
+              s.verifyPasswordToEnableFace,
+              style: const TextStyle(fontSize: 13),
+            ),
             const SizedBox(height: 12),
             TextField(
               controller: passCtrl,
@@ -109,9 +319,8 @@ class SettingsTab extends StatelessWidget {
 
     final err = await controller.enableFaceLockWithMasterPassword(pass);
     if (!context.mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(err ?? s.faceLockEnabledMsg)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(err ?? s.faceLockEnabledMsg)));
   }
 
   Future<void> _showChangeMasterPasswordDialog(BuildContext context) async {
@@ -133,7 +342,9 @@ class SettingsTab extends StatelessWidget {
                 TextField(
                   controller: currentCtrl,
                   obscureText: true,
-                  decoration: InputDecoration(labelText: s.currentPasswordLabel),
+                  decoration: InputDecoration(
+                    labelText: s.currentPasswordLabel,
+                  ),
                 ),
                 const SizedBox(height: 10),
                 TextField(
@@ -145,13 +356,18 @@ class SettingsTab extends StatelessWidget {
                 TextField(
                   controller: confirmCtrl,
                   obscureText: true,
-                  decoration: InputDecoration(labelText: s.confirmPasswordLabel),
+                  decoration: InputDecoration(
+                    labelText: s.confirmPasswordLabel,
+                  ),
                 ),
                 if (error != null) ...<Widget>[
                   const SizedBox(height: 10),
                   Text(
                     error!,
-                    style: TextStyle(color: ctx.aiColors.danger, fontSize: 12.5),
+                    style: TextStyle(
+                      color: ctx.aiColors.danger,
+                      fontSize: 12.5,
+                    ),
                   ),
                 ],
               ],
@@ -182,9 +398,9 @@ class SettingsTab extends StatelessWidget {
                 }
                 if (ctx.mounted) Navigator.of(ctx).pop();
                 if (context.mounted) {
-                  ScaffoldMessenger.of(context).showSnackBar(
-                    SnackBar(content: Text(s.passwordChangedMsg)),
-                  );
+                  ScaffoldMessenger.of(
+                    context,
+                  ).showSnackBar(SnackBar(content: Text(s.passwordChangedMsg)));
                 }
               },
               child: Text(s.save),
@@ -285,9 +501,83 @@ class SettingsTab extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(16, 12, 16, 36),
       children: <Widget>[
         _SectionHeader(title: s.sectionAccount),
-        Card(
+        AiGradientBorderCard(
+          padding: const EdgeInsets.all(14),
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
             children: <Widget>[
+              AiGradientButton(
+                label: s.backupToDriveNoLogin,
+                icon: Icons.cloud_upload_rounded,
+                height: 52,
+                onPressed: controller.isBusy
+                    ? null
+                    : () => _handleNoLoginBackup(context),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                s.backupToDriveSubtitle,
+                style: TextStyle(
+                  color: c.textSecondary,
+                  fontSize: 12,
+                  height: 1.35,
+                ),
+              ),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 48,
+                child: OutlinedButton.icon(
+                  style: OutlinedButton.styleFrom(
+                    foregroundColor: c.textPrimary,
+                    side: BorderSide(
+                      color: c.cyan.withValues(alpha: 0.6),
+                      width: 1.3,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  onPressed: controller.isBusy
+                      ? null
+                      : () => _handleRestoreFromBackupFile(context),
+                  icon: Icon(
+                    Icons.restore_page_rounded,
+                    color: c.cyan,
+                    size: 20,
+                  ),
+                  label: Text(
+                    s.restoreFromBackupFile,
+                    style: const TextStyle(
+                      fontWeight: FontWeight.w700,
+                      fontSize: 14.5,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 12),
+        Card(
+          child: ExpansionTile(
+            tilePadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 2,
+            ),
+            leading: Icon(Icons.tune_rounded, color: c.textSecondary),
+            title: Text(
+              s.optionalAdvancedSync,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 13.5,
+              ),
+            ),
+            subtitle: Text(
+              s.optionalAdvancedHint,
+              style: TextStyle(color: c.textSecondary, fontSize: 11.5),
+            ),
+            children: <Widget>[
+              const Divider(),
               ListTile(
                 leading: CircleAvatar(
                   backgroundColor: c.blue.withValues(alpha: 0.16),
@@ -306,9 +596,11 @@ class SettingsTab extends StatelessWidget {
                       )
                     : null,
               ),
-              const Divider(),
               Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
                 child: Row(
                   children: <Widget>[
                     Expanded(
@@ -320,27 +612,63 @@ class SettingsTab extends StatelessWidget {
                               onPressed: controller.isSyncing
                                   ? null
                                   : () async {
-                                      final res = await controller.syncNow(force: true);
+                                      final res = await controller.syncNow(
+                                        force: true,
+                                      );
                                       if (!context.mounted) return;
-                                      ScaffoldMessenger.of(context).showSnackBar(
+                                      ScaffoldMessenger.of(
+                                        context,
+                                      ).showSnackBar(
                                         SnackBar(content: Text(res.message)),
                                       );
                                     },
                             )
-                          : AiGradientButton(
-                              label: s.signInWithGoogle,
-                              icon: Icons.login_rounded,
-                              height: 44,
+                          : OutlinedButton.icon(
                               onPressed: controller.isBusy
                                   ? null
                                   : () async {
-                                      final err = await controller.connectGoogleDrive();
+                                      final err = await controller
+                                          .connectGoogleDrive();
                                       if (err != null && context.mounted) {
-                                        ScaffoldMessenger.of(context).showSnackBar(
-                                          SnackBar(content: Text(err)),
+                                        await showDialog<void>(
+                                          context: context,
+                                          builder: (ctx) => AlertDialog(
+                                            title: const Text(
+                                              'Google Sign-In Error',
+                                            ),
+                                            content: SelectableText(
+                                              err,
+                                              style: const TextStyle(
+                                                fontSize: 12.5,
+                                                height: 1.4,
+                                              ),
+                                            ),
+                                            actions: <Widget>[
+                                              TextButton(
+                                                onPressed: () async {
+                                                  await controller
+                                                      .copySensitive(
+                                                        err,
+                                                        sensitive: false,
+                                                      );
+                                                  if (ctx.mounted) {
+                                                    Navigator.of(ctx).pop();
+                                                  }
+                                                },
+                                                child: Text(s.copy),
+                                              ),
+                                              FilledButton(
+                                                onPressed: () =>
+                                                    Navigator.of(ctx).pop(),
+                                                child: Text(s.ok),
+                                              ),
+                                            ],
+                                          ),
                                         );
                                       }
                                     },
+                              icon: const Icon(Icons.login_rounded, size: 18),
+                              label: Text('${s.signInWithGoogle} (Optional)'),
                             ),
                     ),
                     if (controller.isDriveConnected) ...<Widget>[
@@ -377,7 +705,10 @@ class SettingsTab extends StatelessWidget {
               const Divider(),
               SwitchListTile(
                 title: Text(s.faceLockSetting),
-                secondary: Icon(Icons.face_retouching_natural_rounded, color: c.cyan),
+                secondary: Icon(
+                  Icons.face_retouching_natural_rounded,
+                  color: c.cyan,
+                ),
                 value: flags.faceLockEnabled,
                 onChanged: (v) => _handleFaceLockToggle(context, v),
               ),
@@ -396,7 +727,10 @@ class SettingsTab extends StatelessWidget {
                 title: Text(s.autoLockTimer),
                 trailing: Text(
                   s.autoLockLabel(flags.autoLockSeconds),
-                  style: TextStyle(color: c.textSecondary, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    color: c.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 onTap: () => _pickAutoLock(context),
               ),
@@ -413,7 +747,10 @@ class SettingsTab extends StatelessWidget {
                 title: Text(s.clipboardAutoClear),
                 trailing: Text(
                   s.clipboardClearLabel(flags.clipboardClearSeconds),
-                  style: TextStyle(color: c.textSecondary, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    color: c.textSecondary,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 onTap: () => _pickClipboardClear(context),
               ),
@@ -465,7 +802,10 @@ class SettingsTab extends StatelessWidget {
                 title: Text(s.recycleBin),
                 trailing: Text(
                   '${controller.deletedPasswords.length + controller.deletedMediaItems.length}',
-                  style: TextStyle(color: c.textSecondary, fontWeight: FontWeight.w700),
+                  style: TextStyle(
+                    color: c.textSecondary,
+                    fontWeight: FontWeight.w700,
+                  ),
                 ),
                 onTap: () => Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -484,7 +824,10 @@ class SettingsTab extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(s.themeModeLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(
+                  s.themeModeLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
                 const SizedBox(height: 10),
                 SegmentedButton<AppThemeModePref>(
                   segments: <ButtonSegment<AppThemeModePref>>[
@@ -505,10 +848,14 @@ class SettingsTab extends StatelessWidget {
                     ),
                   ],
                   selected: <AppThemeModePref>{flags.themeMode},
-                  onSelectionChanged: (set) => controller.setThemeMode(set.first),
+                  onSelectionChanged: (set) =>
+                      controller.setThemeMode(set.first),
                 ),
                 const SizedBox(height: 16),
-                Text(s.languageLabel, style: const TextStyle(fontWeight: FontWeight.w700)),
+                Text(
+                  s.languageLabel,
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
                 const SizedBox(height: 10),
                 SegmentedButton<AppLanguage>(
                   segments: const <ButtonSegment<AppLanguage>>[
@@ -522,7 +869,8 @@ class SettingsTab extends StatelessWidget {
                     ),
                   ],
                   selected: <AppLanguage>{flags.language},
-                  onSelectionChanged: (set) => controller.setLanguage(set.first),
+                  onSelectionChanged: (set) =>
+                      controller.setLanguage(set.first),
                 ),
               ],
             ),
@@ -549,7 +897,10 @@ class SettingsTab extends StatelessWidget {
                 leading: Icon(Icons.restart_alt_rounded, color: c.danger),
                 title: Text(
                   s.wipeVault,
-                  style: TextStyle(color: c.danger, fontWeight: FontWeight.w600),
+                  style: TextStyle(
+                    color: c.danger,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
                 onTap: () => _confirmWipe(context),
               ),

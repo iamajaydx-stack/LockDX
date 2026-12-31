@@ -91,7 +91,8 @@ enum VaultItemType {
   static VaultItemType fromString(String? value) {
     final normalized = (value ?? '').trim().toLowerCase();
     for (final t in VaultItemType.values) {
-      if (t.name == normalized || t.defaultFolderName.toLowerCase() == normalized) {
+      if (t.name == normalized ||
+          t.defaultFolderName.toLowerCase() == normalized) {
         return t;
       }
     }
@@ -104,7 +105,9 @@ enum VaultFolderScope {
   vault;
 
   static VaultFolderScope fromString(String? value) {
-    return value == 'vault' ? VaultFolderScope.vault : VaultFolderScope.passwords;
+    return value == 'vault'
+        ? VaultFolderScope.vault
+        : VaultFolderScope.passwords;
   }
 }
 
@@ -197,12 +200,16 @@ class PasswordEntry {
       username: username ?? this.username,
       password: password ?? this.password,
       notes: notes ?? this.notes,
-      folderId: identical(folderId, _sentinel) ? this.folderId : folderId as String?,
+      folderId: identical(folderId, _sentinel)
+          ? this.folderId
+          : folderId as String?,
       category: category ?? this.category,
       isFavorite: isFavorite ?? this.isFavorite,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
-      deletedAt: identical(deletedAt, _sentinel) ? this.deletedAt : deletedAt as DateTime?,
+      deletedAt: identical(deletedAt, _sentinel)
+          ? this.deletedAt
+          : deletedAt as DateTime?,
     );
   }
 
@@ -235,7 +242,9 @@ class PasswordEntry {
       isFavorite: (json['isFavorite'] as bool?) ?? false,
       createdAt: _parseDate(json['createdAt'], fallback: now),
       updatedAt: _parseDate(json['updatedAt'], fallback: now),
-      deletedAt: json['deletedAt'] == null ? null : _parseDate(json['deletedAt']),
+      deletedAt: json['deletedAt'] == null
+          ? null
+          : _parseDate(json['deletedAt']),
     );
   }
 }
@@ -375,7 +384,9 @@ class VaultMediaItem {
       extension: extension ?? this.extension,
       mimeType: mimeType ?? this.mimeType,
       type: type ?? this.type,
-      folderId: identical(folderId, _sentinel) ? this.folderId : folderId as String?,
+      folderId: identical(folderId, _sentinel)
+          ? this.folderId
+          : folderId as String?,
       driveFileId: identical(driveFileId, _sentinel)
           ? this.driveFileId
           : driveFileId as String?,
@@ -383,12 +394,16 @@ class VaultMediaItem {
           ? this.webViewLink
           : webViewLink as String?,
       sizeBytes: sizeBytes ?? this.sizeBytes,
-      localPath: identical(localPath, _sentinel) ? this.localPath : localPath as String?,
+      localPath: identical(localPath, _sentinel)
+          ? this.localPath
+          : localPath as String?,
       syncStatus: syncStatus ?? this.syncStatus,
       sha256: identical(sha256, _sentinel) ? this.sha256 : sha256 as String?,
       createdAt: createdAt ?? this.createdAt,
       updatedAt: updatedAt ?? this.updatedAt,
-      deletedAt: identical(deletedAt, _sentinel) ? this.deletedAt : deletedAt as DateTime?,
+      deletedAt: identical(deletedAt, _sentinel)
+          ? this.deletedAt
+          : deletedAt as DateTime?,
     );
   }
 
@@ -429,7 +444,9 @@ class VaultMediaItem {
       sha256: json['sha256'] as String?,
       createdAt: _parseDate(json['createdAt'], fallback: now),
       updatedAt: _parseDate(json['updatedAt'], fallback: now),
-      deletedAt: json['deletedAt'] == null ? null : _parseDate(json['deletedAt']),
+      deletedAt: json['deletedAt'] == null
+          ? null
+          : _parseDate(json['deletedAt']),
     );
   }
 }
@@ -458,8 +475,10 @@ class EncryptedVaultPayload {
 
   factory EncryptedVaultPayload.fromJson(Map<String, dynamic> json) {
     final now = DateTime.now().toUtc();
-    final rawPasswords = (json['passwords'] as List<dynamic>?) ?? const <dynamic>[];
-    final rawFolders = (json['passwordFolders'] as List<dynamic>?) ?? const <dynamic>[];
+    final rawPasswords =
+        (json['passwords'] as List<dynamic>?) ?? const <dynamic>[];
+    final rawFolders =
+        (json['passwordFolders'] as List<dynamic>?) ?? const <dynamic>[];
     return EncryptedVaultPayload(
       schemaVersion: (json['schemaVersion'] as num?)?.toInt() ?? 1,
       passwords: rawPasswords
@@ -553,7 +572,9 @@ class VaultManifest {
       schemaVersion: (json['schemaVersion'] as num?)?.toInt() ?? 1,
       saltBase64: (json['saltBase64'] as String?) ?? '',
       pbkdf2Iterations: (json['pbkdf2Iterations'] as num?)?.toInt() ?? 120000,
-      wrappedDek: Map<String, dynamic>.from((json['wrappedDek'] as Map?) ?? const <String, dynamic>{}),
+      wrappedDek: Map<String, dynamic>.from(
+        (json['wrappedDek'] as Map?) ?? const <String, dynamic>{},
+      ),
       verificationToken: Map<String, dynamic>.from(
         (json['verificationToken'] as Map?) ?? const <String, dynamic>{},
       ),
@@ -575,7 +596,7 @@ class BootFlags {
     this.language = AppLanguage.en,
     this.autoLockSeconds = 60,
     this.clipboardClearSeconds = 30,
-    this.screenshotBlockEnabled = true,
+    this.screenshotBlockEnabled = false,
     this.wifiOnlyMediaUploads = true,
     this.googleEmail,
     this.lastSyncedAtMs,
@@ -588,8 +609,10 @@ class BootFlags {
   final bool faceAutoPrompt;
   final AppThemeModePref themeMode;
   final AppLanguage language;
+
   /// `0` means lock immediately on background.
   final int autoLockSeconds;
+
   /// `0` means off.
   final int clipboardClearSeconds;
   final bool screenshotBlockEnabled;
@@ -625,8 +648,10 @@ class BootFlags {
       themeMode: themeMode ?? this.themeMode,
       language: language ?? this.language,
       autoLockSeconds: autoLockSeconds ?? this.autoLockSeconds,
-      clipboardClearSeconds: clipboardClearSeconds ?? this.clipboardClearSeconds,
-      screenshotBlockEnabled: screenshotBlockEnabled ?? this.screenshotBlockEnabled,
+      clipboardClearSeconds:
+          clipboardClearSeconds ?? this.clipboardClearSeconds,
+      screenshotBlockEnabled:
+          screenshotBlockEnabled ?? this.screenshotBlockEnabled,
       wifiOnlyMediaUploads: wifiOnlyMediaUploads ?? this.wifiOnlyMediaUploads,
       googleEmail: identical(googleEmail, _sentinel)
           ? this.googleEmail
@@ -667,7 +692,10 @@ class FileNameHelper {
   }
 
   /// Renames a Vault item while strictly preserving its original extension.
-  static String renamePreservingExtension(String requestedName, String originalExtension) {
+  static String renamePreservingExtension(
+    String requestedName,
+    String originalExtension,
+  ) {
     final ext = originalExtension.replaceAll('.', '').trim().toLowerCase();
     var clean = sanitizeFileName(requestedName);
     if (ext.isEmpty) return clean;
@@ -688,13 +716,37 @@ class FileNameHelper {
     final ext = extension.replaceAll('.', '').trim().toLowerCase();
     if (ext == 'apk') return VaultItemType.apk;
     const photoExts = <String>{
-      'jpg', 'jpeg', 'png', 'webp', 'gif', 'heic', 'heif', 'bmp', 'avif',
+      'jpg',
+      'jpeg',
+      'png',
+      'webp',
+      'gif',
+      'heic',
+      'heif',
+      'bmp',
+      'avif',
     };
     const videoExts = <String>{
-      'mp4', 'mkv', 'mov', 'avi', 'webm', '3gp', 'm4v', 'wmv', 'flv',
+      'mp4',
+      'mkv',
+      'mov',
+      'avi',
+      'webm',
+      '3gp',
+      'm4v',
+      'wmv',
+      'flv',
     };
     const documentExts = <String>{
-      'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv',
+      'pdf',
+      'doc',
+      'docx',
+      'xls',
+      'xlsx',
+      'ppt',
+      'pptx',
+      'txt',
+      'csv',
     };
     if (photoExts.contains(ext)) return VaultItemType.photo;
     if (videoExts.contains(ext)) return VaultItemType.video;

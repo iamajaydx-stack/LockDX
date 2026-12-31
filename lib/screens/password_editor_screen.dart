@@ -47,7 +47,9 @@ class _PasswordEditorScreenState extends State<PasswordEditorScreen> {
     _titleCtrl = TextEditingController(text: e?.title ?? '');
     _urlCtrl = TextEditingController(text: e?.url ?? '');
     _userCtrl = TextEditingController(text: e?.username ?? '');
-    _passCtrl = TextEditingController(text: e?.password ?? widget.initialPassword ?? '');
+    _passCtrl = TextEditingController(
+      text: e?.password ?? widget.initialPassword ?? '',
+    );
     _notesCtrl = TextEditingController(text: e?.notes ?? '');
     _category = e?.category ?? PasswordCategory.other;
     _folderId = e?.folderId ?? widget.initialFolderId;
@@ -145,11 +147,14 @@ class _PasswordEditorScreenState extends State<PasswordEditorScreen> {
     final c = context.aiColors;
     final s = widget.controller.strings;
     final folders = widget.controller.passwordFolders;
-    final strength = widget.controller.generator.estimateStrength(_passCtrl.text);
+    final strength = widget.controller.generator.estimateStrength(
+      _passCtrl.text,
+    );
 
     // Ensure _folderId still exists (avoid DropdownButton assertion if deleted).
-    final validFolderId =
-        folders.any((f) => f.id == _folderId) ? _folderId : null;
+    final validFolderId = folders.any((f) => f.id == _folderId)
+        ? _folderId
+        : null;
 
     return Scaffold(
       appBar: AppBar(
@@ -173,8 +178,12 @@ class _PasswordEditorScreenState extends State<PasswordEditorScreen> {
               controller: _titleCtrl,
               textInputAction: TextInputAction.next,
               onChanged: (v) {
-                if (widget.existing == null && _category == PasswordCategory.other) {
-                  final guessed = PasswordCategory.inferFromText(v, _urlCtrl.text);
+                if (widget.existing == null &&
+                    _category == PasswordCategory.other) {
+                  final guessed = PasswordCategory.inferFromText(
+                    v,
+                    _urlCtrl.text,
+                  );
                   if (guessed != _category) {
                     setState(() => _category = guessed);
                   }

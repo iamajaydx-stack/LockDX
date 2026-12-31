@@ -1,3 +1,6 @@
+import 'dart:convert';
+
+import 'package:file_picker/file_picker.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../controllers/vault_controller.dart';
@@ -5,7 +8,7 @@ import '../models/vault_models.dart';
 import '../theme/app_theme.dart';
 import '../widgets/ai_mix_widgets.dart';
 
-enum _SetupMode { welcome, create, restorePassword }
+enum _SetupMode { welcome, create, restorePassword, restoreFilePassword }
 
 class SetupScreen extends StatefulWidget {
   const SetupScreen({super.key, required this.controller});
@@ -49,6 +52,43 @@ class _SetupScreenState extends State<SetupScreen> {
       masterPassword: pass,
       tryEnableFaceLock: _tryEnableFace,
     );
+    if (!mounted) return;
+    if (err != null) {
+      setState(() => _error = err);
+    }
+  }
+
+  Future<void> _handlePickBackupFile() async {
+    setState(() => _error = null);
+    try {
+      final picked = await FilePicker.pickFile(type: FileType.any);
+      if (picked == null) return;
+      final bytes = await picked.readAsBytes();
+      final raw = utf8.decode(bytes, allowMalformed: true);
+      final stageErr = widget.controller.stageBackupFileForRestore(raw);
+      if (!mounted) return;
+      if (stageErr != null) {
+        setState(() => _error = stageErr);
+        return;
+      }
+      setState(() {
+        _passCtrl.clear();
+        _mode = _SetupMode.restoreFilePassword;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _error = e.toString());
+    }
+  }
+
+  Future<void> _handleCompleteFileRestore() async {
+    final pass = _passCtrl.text;
+    if (pass.isEmpty) {
+      setState(() => _error = widget.controller.strings.wrongMasterPassword);
+      return;
+    }
+    setState(() => _error = null);
+    final err = await widget.controller.completeRestoreFromFile(pass);
     if (!mounted) return;
     if (err != null) {
       setState(() => _error = err);
@@ -102,6 +142,8 @@ class _SetupScreenState extends State<SetupScreen> {
                 onPressed: () {
                   if (_mode == _SetupMode.restorePassword) {
                     ctrl.cancelPendingRestore();
+                  } else if (_mode == _SetupMode.restoreFilePassword) {
+                    ctrl.clearPendingBackupFile();
                   }
                   setState(() {
                     _error = null;
@@ -117,7 +159,9 @@ class _SetupScreenState extends State<SetupScreen> {
                   : AppLanguage.en,
             ),
             child: Text(
-              ctrl.bootFlags.language == AppLanguage.en ? 'HI | EN' : 'हिं | EN',
+              ctrl.bootFlags.language == AppLanguage.en
+                  ? 'HI | EN'
+                  : 'हिं | EN',
               style: TextStyle(
                 color: c.cyan,
                 fontWeight: FontWeight.w700,
@@ -128,7 +172,8 @@ class _SetupScreenState extends State<SetupScreen> {
           ThemeToggleIconButton(
             isDark: isDark,
             tooltip: s.switchThemeTooltip,
-            onToggle: () => ctrl.toggleLightDarkTheme(Theme.of(context).brightness),
+            onToggle: () =>
+                ctrl.toggleLightDarkTheme(Theme.of(context).brightness),
           ),
           const SizedBox(width: 4),
         ],
@@ -142,7 +187,14 @@ class _SetupScreenState extends State<SetupScreen> {
               child: switch (_mode) {
                 _SetupMode.welcome => _buildWelcome(context),
                 _SetupMode.create => _buildCreate(context),
-                _SetupMode.restorePassword => _buildRestorePassword(context),
+                _SetupMode.restorePassword => _buildRestorePassword(
+                  context,
+                  isFile: false,
+                ),
+                _SetupMode.restoreFilePassword => _buildRestorePassword(
+                  context,
+                  isFile: true,
+                ),
               },
             ),
           ),
@@ -173,11 +225,7 @@ class _SetupScreenState extends State<SetupScreen> {
         Text(
           s.welcomeSubtitle,
           textAlign: TextAlign.center,
-          style: TextStyle(
-            color: c.textSecondary,
-            fontSize: 14,
-            height: 1.45,
-          ),
+          style: TextStyle(color: c.textSecondary, fontSize: 14, height: 1.45),
         ),
         const SizedBox(height: 24),
         AiGradientBorderCard(
@@ -187,20 +235,26 @@ class _SetupScreenState extends State<SetupScreen> {
               _SplitInfoRow(
                 icon: Icons.enhanced_encryption_rounded,
                 color: c.purple,
-                title: s.t('Encrypted App Data', 'एन्क्रिप्टेड App Data'),
+                title: s.t(
+                  'Encrypted Backup File',
+                  'एन्क्रिप्टेड Backup फ़ाइल',
+                ),
                 subtitle: s.t(
-                  'Passwords, folders, notes & Recycle Bin (AES-256-GCM)',
-                  'पासवर्ड, फ़ोल्डर, नोट्स व Recycle Bin (AES-256-GCM)',
+                  '1-tap encrypted .lockdx backup to Google Drive app — zero login or setup needed.',
+                  'Google Drive ऐप में 1-टैप एन्क्रिप्टेड .lockdx बैकअप — कोई login ज़रूरी नहीं।',
                 ),
               ),
               const SizedBox(height: 12),
               _SplitInfoRow(
                 icon: Icons.folder_shared_rounded,
                 color: c.cyan,
-                title: s.t('Visible Drive Vault', 'Visible Drive Vault'),
+                title: s.t(
+                  'Documents, Photos, Videos & APKs',
+                  'Documents, Photos, Videos व APKs',
+                ),
                 subtitle: s.t(
-                  'Documents, Photos, Videos, APKs & Any File stay readable in Drive',
-                  'Documents, Photos, Videos, APKs व कोई भी फ़ाइल Drive में सामान्य रहती है',
+                  'Save normal files cleanly up to 500 MB with Dark/Light AI Mix theme & Face Lock.',
+                  '500 MB तक की सामान्य फ़ाइलें, Dark/Light AI Mix थीम और Face Lock।',
                 ),
               ),
             ],
@@ -210,7 +264,7 @@ class _SetupScreenState extends State<SetupScreen> {
           const SizedBox(height: 14),
           _ErrorBanner(message: _error!),
         ],
-        const SizedBox(height: 26),
+        const SizedBox(height: 24),
         SizedBox(
           width: double.infinity,
           child: AiGradientButton(
@@ -234,15 +288,36 @@ class _SetupScreenState extends State<SetupScreen> {
           child: OutlinedButton.icon(
             style: OutlinedButton.styleFrom(
               foregroundColor: c.textPrimary,
-              side: BorderSide(color: c.border, width: 1.2),
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
+              side: BorderSide(
+                color: c.cyan.withValues(alpha: 0.65),
+                width: 1.3,
+              ),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(14),
+              ),
             ),
-            onPressed: ctrl.isBusy ? null : _handleStartRestore,
-            icon: const Icon(Icons.cloud_download_outlined, size: 20),
+            onPressed: ctrl.isBusy ? null : _handlePickBackupFile,
+            icon: Icon(Icons.restore_page_rounded, color: c.cyan, size: 20),
             label: Text(
-              s.restoreFromDrive,
-              style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 14.5),
+              s.restoreFromBackupFile,
+              style: const TextStyle(
+                fontWeight: FontWeight.w700,
+                fontSize: 14.5,
+              ),
             ),
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextButton.icon(
+          onPressed: ctrl.isBusy ? null : _handleStartRestore,
+          icon: Icon(
+            Icons.cloud_download_outlined,
+            size: 17,
+            color: c.textSecondary,
+          ),
+          label: Text(
+            '${s.restoreFromDrive} — Advanced',
+            style: TextStyle(color: c.textSecondary, fontSize: 12.5),
           ),
         ),
       ],
@@ -258,12 +333,13 @@ class _SetupScreenState extends State<SetupScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Center(child: const DxBrandEmblem(size: 64)),
+        const Center(child: DxBrandEmblem(size: 64)),
         const SizedBox(height: 16),
         Text(
           s.createMasterPassword,
           textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontSize: 24),
+          style: Theme.of(context).textTheme.headlineMedium
+              ?.copyWith(fontSize: 24),
         ),
         const SizedBox(height: 14),
         Container(
@@ -317,7 +393,9 @@ class _SetupScreenState extends State<SetupScreen> {
             prefixIcon: const Icon(Icons.key_rounded),
             suffixIcon: IconButton(
               icon: Icon(
-                _obscurePass ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                _obscurePass
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
               ),
               onPressed: () => setState(() => _obscurePass = !_obscurePass),
             ),
@@ -344,7 +422,8 @@ class _SetupScreenState extends State<SetupScreen> {
                     ? Icons.visibility_outlined
                     : Icons.visibility_off_outlined,
               ),
-              onPressed: () => setState(() => _obscureConfirm = !_obscureConfirm),
+              onPressed: () =>
+                  setState(() => _obscureConfirm = !_obscureConfirm),
             ),
           ),
         ),
@@ -371,7 +450,7 @@ class _SetupScreenState extends State<SetupScreen> {
     );
   }
 
-  Widget _buildRestorePassword(BuildContext context) {
+  Widget _buildRestorePassword(BuildContext context, {required bool isFile}) {
     final c = context.aiColors;
     final ctrl = widget.controller;
     final s = ctrl.strings;
@@ -379,15 +458,16 @@ class _SetupScreenState extends State<SetupScreen> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: <Widget>[
-        Center(child: const DxBrandEmblem(size: 68)),
+        const Center(child: DxBrandEmblem(size: 68)),
         const SizedBox(height: 16),
         Text(
-          s.restoreFromDrive,
+          isFile ? s.restoreFromBackupFile : s.restoreFromDrive,
           textAlign: TextAlign.center,
-          style: Theme.of(context).textTheme.headlineMedium?.copyWith(fontSize: 22),
+          style: Theme.of(context).textTheme.headlineMedium
+              ?.copyWith(fontSize: 22),
         ),
         const SizedBox(height: 6),
-        if (ctrl.pendingRestoreEmail != null)
+        if (!isFile && ctrl.pendingRestoreEmail != null)
           Text(
             ctrl.pendingRestoreEmail!,
             textAlign: TextAlign.center,
@@ -395,7 +475,7 @@ class _SetupScreenState extends State<SetupScreen> {
           ),
         const SizedBox(height: 10),
         Text(
-          s.restoreSubtitle,
+          isFile ? s.restoreFileSubtitle : s.restoreSubtitle,
           textAlign: TextAlign.center,
           style: TextStyle(color: c.textSecondary, fontSize: 13.5, height: 1.4),
         ),
@@ -404,13 +484,16 @@ class _SetupScreenState extends State<SetupScreen> {
           controller: _passCtrl,
           obscureText: _obscurePass,
           autofocus: true,
-          onSubmitted: (_) => _handleCompleteRestore(),
+          onSubmitted: (_) =>
+              isFile ? _handleCompleteFileRestore() : _handleCompleteRestore(),
           decoration: InputDecoration(
             labelText: s.masterPasswordLabel,
             prefixIcon: const Icon(Icons.key_rounded),
             suffixIcon: IconButton(
               icon: Icon(
-                _obscurePass ? Icons.visibility_outlined : Icons.visibility_off_outlined,
+                _obscurePass
+                    ? Icons.visibility_outlined
+                    : Icons.visibility_off_outlined,
               ),
               onPressed: () => setState(() => _obscurePass = !_obscurePass),
             ),
@@ -425,7 +508,9 @@ class _SetupScreenState extends State<SetupScreen> {
           label: s.unlockButton,
           icon: Icons.cloud_done_rounded,
           isLoading: ctrl.isBusy,
-          onPressed: _handleCompleteRestore,
+          onPressed: isFile
+              ? _handleCompleteFileRestore
+              : _handleCompleteRestore,
         ),
       ],
     );
@@ -491,7 +576,11 @@ class _SplitInfoRow extends StatelessWidget {
               const SizedBox(height: 2),
               Text(
                 subtitle,
-                style: TextStyle(color: c.textSecondary, fontSize: 12, height: 1.3),
+                style: TextStyle(
+                  color: c.textSecondary,
+                  fontSize: 12,
+                  height: 1.3,
+                ),
               ),
             ],
           ),

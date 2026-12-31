@@ -37,27 +37,27 @@ class AiMixColors extends ThemeExtension<AiMixColors> {
   final Color danger;
 
   LinearGradient get brandGradient => LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: <Color>[blue, purple, cyan, pink],
-      );
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: <Color>[blue, purple, cyan, pink],
+  );
 
   LinearGradient get buttonGradient => LinearGradient(
-        begin: Alignment.centerLeft,
-        end: Alignment.centerRight,
-        colors: <Color>[blue, purple, pink],
-      );
+    begin: Alignment.centerLeft,
+    end: Alignment.centerRight,
+    colors: <Color>[blue, purple, pink],
+  );
 
   LinearGradient get borderGradient => LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: <Color>[
-          blue.withValues(alpha: 0.72),
-          purple.withValues(alpha: 0.72),
-          cyan.withValues(alpha: 0.65),
-          pink.withValues(alpha: 0.68),
-        ],
-      );
+    begin: Alignment.topLeft,
+    end: Alignment.bottomRight,
+    colors: <Color>[
+      blue.withValues(alpha: 0.72),
+      purple.withValues(alpha: 0.72),
+      cyan.withValues(alpha: 0.65),
+      pink.withValues(alpha: 0.68),
+    ],
+  );
 
   LinearGradient categoryGradient(PasswordCategory category) {
     switch (category) {
@@ -176,10 +176,13 @@ class AiMixColors extends ThemeExtension<AiMixColors> {
     return AiMixColors(
       background: Color.lerp(background, other.background, t) ?? background,
       surface: Color.lerp(surface, other.surface, t) ?? surface,
-      surfaceElevated: Color.lerp(surfaceElevated, other.surfaceElevated, t) ?? surfaceElevated,
+      surfaceElevated:
+          Color.lerp(surfaceElevated, other.surfaceElevated, t) ??
+          surfaceElevated,
       border: Color.lerp(border, other.border, t) ?? border,
       textPrimary: Color.lerp(textPrimary, other.textPrimary, t) ?? textPrimary,
-      textSecondary: Color.lerp(textSecondary, other.textSecondary, t) ?? textSecondary,
+      textSecondary:
+          Color.lerp(textSecondary, other.textSecondary, t) ?? textSecondary,
       blue: Color.lerp(blue, other.blue, t) ?? blue,
       purple: Color.lerp(purple, other.purple, t) ?? purple,
       cyan: Color.lerp(cyan, other.cyan, t) ?? cyan,
@@ -202,8 +205,10 @@ extension AiMixThemeLookup on BuildContext {
 class AppTheme {
   AppTheme._();
 
-  static ThemeData get darkTheme => _buildTheme(Brightness.dark, AiMixColors.dark);
-  static ThemeData get lightTheme => _buildTheme(Brightness.light, AiMixColors.light);
+  static ThemeData get darkTheme =>
+      _buildTheme(Brightness.dark, AiMixColors.dark);
+  static ThemeData get lightTheme =>
+      _buildTheme(Brightness.light, AiMixColors.light);
 
   static ThemeData _buildTheme(Brightness brightness, AiMixColors c) {
     final isDark = brightness == Brightness.dark;
@@ -268,17 +273,16 @@ class AppTheme {
           borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
         ),
       ),
-      dividerTheme: DividerThemeData(
-        color: c.border,
-        thickness: 1,
-        space: 1,
-      ),
+      dividerTheme: DividerThemeData(color: c.border, thickness: 1, space: 1),
       inputDecorationTheme: InputDecorationTheme(
         filled: true,
         fillColor: c.surfaceElevated,
         hintStyle: TextStyle(color: c.textSecondary, fontSize: 14),
         labelStyle: TextStyle(color: c.textSecondary, fontSize: 14),
-        contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 14,
+          vertical: 14,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(14),
           borderSide: BorderSide(color: c.border),
@@ -298,8 +302,13 @@ class AppTheme {
       ),
       snackBarTheme: SnackBarThemeData(
         behavior: SnackBarBehavior.floating,
-        backgroundColor: isDark ? const Color(0xFF1F2438) : const Color(0xFF0F172A),
-        contentTextStyle: const TextStyle(color: Color(0xFFF5F7FF), fontSize: 13.5),
+        backgroundColor: isDark
+            ? const Color(0xFF1F2438)
+            : const Color(0xFF0F172A),
+        contentTextStyle: const TextStyle(
+          color: Color(0xFFF5F7FF),
+          fontSize: 13.5,
+        ),
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
       switchTheme: SwitchThemeData(
@@ -346,7 +355,10 @@ class AppTheme {
         bodyLarge: TextStyle(color: c.textPrimary),
         bodyMedium: TextStyle(color: c.textPrimary),
         bodySmall: TextStyle(color: c.textSecondary),
-        labelLarge: TextStyle(color: c.textPrimary, fontWeight: FontWeight.w600),
+        labelLarge: TextStyle(
+          color: c.textPrimary,
+          fontWeight: FontWeight.w600,
+        ),
       ),
     );
   }

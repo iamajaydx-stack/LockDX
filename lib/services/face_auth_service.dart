@@ -15,10 +15,7 @@ enum FaceAuthStatus {
 }
 
 class FaceAuthResult {
-  const FaceAuthResult({
-    required this.status,
-    this.detail,
-  });
+  const FaceAuthResult({required this.status, this.detail});
 
   final FaceAuthStatus status;
   final String? detail;
@@ -52,7 +49,9 @@ class FaceAuthService {
     // If the device only exposes fingerprint hardware (no face feature) and the
     // user asked strictly for Face Lock, report honestly rather than showing a
     // broken fingerprint prompt.
-    if (caps.hasFingerprintFeature && !caps.hasFaceFeature && !caps.hasIrisFeature) {
+    if (caps.hasFingerprintFeature &&
+        !caps.hasFaceFeature &&
+        !caps.hasIrisFeature) {
       return const FaceAuthResult(status: FaceAuthStatus.osRestricted);
     }
 
@@ -64,7 +63,8 @@ class FaceAuthService {
       }
 
       final available = await _localAuth.getAvailableBiometrics();
-      final hasFaceBiometric = available.contains(BiometricType.face) ||
+      final hasFaceBiometric =
+          available.contains(BiometricType.face) ||
           available.contains(BiometricType.iris) ||
           (available.contains(BiometricType.weak) && caps.hasFaceFeature);
 
@@ -98,26 +98,44 @@ class FaceAuthService {
         case LocalAuthExceptionCode.systemCanceled:
         case LocalAuthExceptionCode.userRequestedFallback:
         case LocalAuthExceptionCode.timeout:
-          return FaceAuthResult(status: FaceAuthStatus.canceled, detail: e.description);
+          return FaceAuthResult(
+            status: FaceAuthStatus.canceled,
+            detail: e.description,
+          );
         case LocalAuthExceptionCode.noBiometricsEnrolled:
         case LocalAuthExceptionCode.noCredentialsSet:
-          return FaceAuthResult(status: FaceAuthStatus.notEnrolled, detail: e.description);
+          return FaceAuthResult(
+            status: FaceAuthStatus.notEnrolled,
+            detail: e.description,
+          );
         case LocalAuthExceptionCode.noBiometricHardware:
         case LocalAuthExceptionCode.biometricHardwareTemporarilyUnavailable:
-          return FaceAuthResult(status: FaceAuthStatus.unavailable, detail: e.description);
+          return FaceAuthResult(
+            status: FaceAuthStatus.unavailable,
+            detail: e.description,
+          );
         case LocalAuthExceptionCode.temporaryLockout:
         case LocalAuthExceptionCode.biometricLockout:
-          return FaceAuthResult(status: FaceAuthStatus.lockedOut, detail: e.description);
+          return FaceAuthResult(
+            status: FaceAuthStatus.lockedOut,
+            detail: e.description,
+          );
         case LocalAuthExceptionCode.uiUnavailable:
         case LocalAuthExceptionCode.authInProgress:
         case LocalAuthExceptionCode.deviceError:
         default:
-          return FaceAuthResult(status: FaceAuthStatus.failed, detail: e.description);
+          return FaceAuthResult(
+            status: FaceAuthStatus.failed,
+            detail: e.description,
+          );
       }
     } on PlatformException catch (e) {
       return FaceAuthResult(status: FaceAuthStatus.failed, detail: e.message);
     } catch (e) {
-      return FaceAuthResult(status: FaceAuthStatus.failed, detail: e.toString());
+      return FaceAuthResult(
+        status: FaceAuthStatus.failed,
+        detail: e.toString(),
+      );
     }
   }
 }

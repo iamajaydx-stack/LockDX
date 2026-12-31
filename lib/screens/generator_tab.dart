@@ -16,7 +16,9 @@ class GeneratorTab extends StatefulWidget {
 }
 
 class _GeneratorTabState extends State<GeneratorTab> {
-  PasswordGeneratorOptions _options = const PasswordGeneratorOptions(length: 20);
+  PasswordGeneratorOptions _options = const PasswordGeneratorOptions(
+    length: 20,
+  );
   late String _password;
 
   @override
@@ -163,10 +165,16 @@ class _GeneratorTabState extends State<GeneratorTab> {
                   children: <Widget>[
                     Text(
                       s.lengthLabel,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                      ),
                     ),
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
                       decoration: BoxDecoration(
                         gradient: c.buttonGradient,
                         borderRadius: BorderRadius.circular(12),
@@ -186,11 +194,13 @@ class _GeneratorTabState extends State<GeneratorTab> {
                   value: _options.length.toDouble(),
                   min: PasswordGeneratorService.minLength.toDouble(),
                   max: PasswordGeneratorService.maxLength.toDouble(),
-                  divisions: PasswordGeneratorService.maxLength -
+                  divisions:
+                      PasswordGeneratorService.maxLength -
                       PasswordGeneratorService.minLength,
                   activeColor: c.purple,
                   inactiveColor: c.border,
-                  onChanged: (v) => _updateOptions(_options.copyWith(length: v.round())),
+                  onChanged: (v) =>
+                      _updateOptions(_options.copyWith(length: v.round())),
                 ),
                 const Divider(),
                 SwitchListTile(

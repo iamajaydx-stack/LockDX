@@ -30,7 +30,9 @@ class _UnlockScreenState extends State<UnlockScreen> {
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final flags = widget.controller.bootFlags;
-      if (flags.faceLockEnabled && flags.faceAutoPrompt && flags.appLockEnabled) {
+      if (flags.faceLockEnabled &&
+          flags.faceAutoPrompt &&
+          flags.appLockEnabled) {
         _triggerFaceLock();
       } else {
         _passwordFocus.requestFocus();
@@ -104,7 +106,9 @@ class _UnlockScreenState extends State<UnlockScreen> {
                   : AppLanguage.en,
             ),
             child: Text(
-              ctrl.bootFlags.language == AppLanguage.en ? 'HI | EN' : 'हिं | EN',
+              ctrl.bootFlags.language == AppLanguage.en
+                  ? 'HI | EN'
+                  : 'हिं | EN',
               style: TextStyle(
                 color: c.cyan,
                 fontWeight: FontWeight.w700,
@@ -115,7 +119,8 @@ class _UnlockScreenState extends State<UnlockScreen> {
           ThemeToggleIconButton(
             isDark: isDark,
             tooltip: s.switchThemeTooltip,
-            onToggle: () => ctrl.toggleLightDarkTheme(Theme.of(context).brightness),
+            onToggle: () =>
+                ctrl.toggleLightDarkTheme(Theme.of(context).brightness),
           ),
           const SizedBox(width: 4),
         ],
@@ -155,7 +160,10 @@ class _UnlockScreenState extends State<UnlockScreen> {
                   const SizedBox(height: 24),
                   if (faceEnabled) ...<Widget>[
                     AiGradientBorderCard(
-                      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 13,
+                      ),
                       radius: 16,
                       onTap: _faceBusy ? null : _triggerFaceLock,
                       child: Row(
@@ -192,15 +200,24 @@ class _UnlockScreenState extends State<UnlockScreen> {
                   ],
                   if (_faceNotice != null) ...<Widget>[
                     Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
                       decoration: BoxDecoration(
                         color: c.warning.withValues(alpha: 0.12),
                         borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: c.warning.withValues(alpha: 0.35)),
+                        border: Border.all(
+                          color: c.warning.withValues(alpha: 0.35),
+                        ),
                       ),
                       child: Row(
                         children: <Widget>[
-                          Icon(Icons.info_outline_rounded, color: c.warning, size: 18),
+                          Icon(
+                            Icons.info_outline_rounded,
+                            color: c.warning,
+                            size: 18,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
@@ -253,7 +270,8 @@ class _UnlockScreenState extends State<UnlockScreen> {
                     isLoading: ctrl.isBusy,
                     onPressed: _unlockWithPassword,
                   ),
-                  if (ctrl.googleEmail != null && ctrl.googleEmail!.isNotEmpty) ...<Widget>[
+                  if (ctrl.googleEmail != null &&
+                      ctrl.googleEmail!.isNotEmpty) ...<Widget>[
                     const SizedBox(height: 16),
                     Text(
                       ctrl.googleEmail!,

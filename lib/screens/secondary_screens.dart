@@ -24,7 +24,12 @@ class ManageFoldersScreen extends StatefulWidget {
 }
 
 class _ManageFoldersScreenState extends State<ManageFoldersScreen> {
-  static const List<String> _colorKeys = <String>['blue', 'purple', 'cyan', 'pink'];
+  static const List<String> _colorKeys = <String>[
+    'blue',
+    'purple',
+    'cyan',
+    'pink',
+  ];
 
   Future<void> _createOrRenameDialog({
     required VaultFolderScope scope,
@@ -79,9 +84,9 @@ class _ManageFoldersScreenState extends State<ManageFoldersScreen> {
               child: Text(s.cancel),
             ),
             FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(
-                (name: ctrl.text.trim(), colorKey: colorKey),
-              ),
+              onPressed: () =>
+                  Navigator.of(ctx)
+                      .pop((name: ctrl.text.trim(), colorKey: colorKey)),
               child: Text(s.save),
             ),
           ],
@@ -156,7 +161,10 @@ class _ManageFoldersScreenState extends State<ManageFoldersScreen> {
           animation: ctrl,
           builder: (context, _) => TabBarView(
             children: <Widget>[
-              _buildFolderList(VaultFolderScope.passwords, ctrl.passwordFolders),
+              _buildFolderList(
+                VaultFolderScope.passwords,
+                ctrl.passwordFolders,
+              ),
               _buildFolderList(VaultFolderScope.vault, ctrl.vaultFolders),
             ],
           ),
@@ -200,8 +208,14 @@ class _ManageFoldersScreenState extends State<ManageFoldersScreen> {
                     ),
                     subtitle: Text(
                       scope == VaultFolderScope.passwords
-                          ? s.t('Encrypted in App Data', 'App Data में एन्क्रिप्टेड')
-                          : s.t('Visible Google Drive folder', 'Visible Google Drive फ़ोल्डर'),
+                          ? s.t(
+                              'Encrypted in App Data',
+                              'App Data में एन्क्रिप्टेड',
+                            )
+                          : s.t(
+                              'Visible Google Drive folder',
+                              'Visible Google Drive फ़ोल्डर',
+                            ),
                       style: TextStyle(color: c.textSecondary, fontSize: 12),
                     ),
                     trailing: Row(
@@ -215,7 +229,10 @@ class _ManageFoldersScreenState extends State<ManageFoldersScreen> {
                         ),
                         IconButton(
                           tooltip: s.delete,
-                          icon: Icon(Icons.delete_outline_rounded, color: c.danger),
+                          icon: Icon(
+                            Icons.delete_outline_rounded,
+                            color: c.danger,
+                          ),
                           onPressed: () => _confirmDeleteFolder(f),
                         ),
                       ],
@@ -260,9 +277,8 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
       if (mounted) setState(() => _preview = preview);
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 
@@ -280,7 +296,9 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('${widget.controller.strings.csvImportedCount}: ${toImport.length}'),
+        content: Text(
+          '${widget.controller.strings.csvImportedCount}: ${toImport.length}',
+        ),
       ),
     );
     Navigator.of(context).pop();
@@ -313,7 +331,11 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
                 Expanded(
                   child: Text(
                     s.csvWarningBanner,
-                    style: TextStyle(color: c.textPrimary, fontSize: 12.5, height: 1.38),
+                    style: TextStyle(
+                      color: c.textPrimary,
+                      fontSize: 12.5,
+                      height: 1.38,
+                    ),
                   ),
                 ),
               ],
@@ -328,7 +350,8 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
             items: <DropdownMenuItem<String?>>[
               DropdownMenuItem<String?>(value: null, child: Text(s.unfiled)),
               ...folders.map(
-                (f) => DropdownMenuItem<String?>(value: f.id, child: Text(f.name)),
+                (f) =>
+                    DropdownMenuItem<String?>(value: f.id, child: Text(f.name)),
               ),
             ],
             onChanged: (v) => setState(() => _targetFolderId = v),
@@ -354,19 +377,28 @@ class _CsvImportScreenState extends State<CsvImportScreen> {
                 child: preview.hasError
                     ? Text(
                         preview.errorMessage!,
-                        style: TextStyle(color: c.danger, fontWeight: FontWeight.w600),
+                        style: TextStyle(
+                          color: c.danger,
+                          fontWeight: FontWeight.w600,
+                        ),
                       )
                     : Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: <Widget>[
                           Text(
                             'Parsed: ${preview.entries.length} / ${preview.totalRows}',
-                            style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w700,
+                              fontSize: 15,
+                            ),
                           ),
                           const SizedBox(height: 6),
                           Text(
                             'Unique: ${preview.uniqueCount}  •  Duplicates: ${preview.duplicateCount}  •  Skipped: ${preview.skippedRows}',
-                            style: TextStyle(color: c.textSecondary, fontSize: 13),
+                            style: TextStyle(
+                              color: c.textSecondary,
+                              fontSize: 13,
+                            ),
                           ),
                           const SizedBox(height: 14),
                           SizedBox(
@@ -420,7 +452,10 @@ class RecycleBinScreen extends StatelessWidget {
               children: <Widget>[
                 delPass.isEmpty
                     ? Center(
-                        child: Text(s.recycleBinEmpty, style: TextStyle(color: c.textSecondary)),
+                        child: Text(
+                          s.recycleBinEmpty,
+                          style: TextStyle(color: c.textSecondary),
+                        ),
                       )
                     : ListView.builder(
                         padding: const EdgeInsets.all(16),
@@ -435,20 +470,37 @@ class RecycleBinScreen extends StatelessWidget {
                                 category: e.category,
                                 size: 40,
                               ),
-                              title: Text(e.title, style: const TextStyle(fontWeight: FontWeight.w700)),
-                              subtitle: Text(e.username, maxLines: 1, overflow: TextOverflow.ellipsis),
+                              title: Text(
+                                e.title,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              subtitle: Text(
+                                e.username,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                              ),
                               trailing: Row(
                                 mainAxisSize: MainAxisSize.min,
                                 children: <Widget>[
                                   IconButton(
                                     tooltip: s.restore,
-                                    icon: Icon(Icons.restore_rounded, color: c.success),
-                                    onPressed: () => controller.restorePassword(e.id),
+                                    icon: Icon(
+                                      Icons.restore_rounded,
+                                      color: c.success,
+                                    ),
+                                    onPressed: () =>
+                                        controller.restorePassword(e.id),
                                   ),
                                   IconButton(
                                     tooltip: s.deleteForever,
-                                    icon: Icon(Icons.delete_forever_rounded, color: c.danger),
-                                    onPressed: () => controller.deletePasswordForever(e.id),
+                                    icon: Icon(
+                                      Icons.delete_forever_rounded,
+                                      color: c.danger,
+                                    ),
+                                    onPressed: () =>
+                                        controller.deletePasswordForever(e.id),
                                   ),
                                 ],
                               ),
@@ -467,12 +519,19 @@ class RecycleBinScreen extends StatelessWidget {
                       ),
                       child: Row(
                         children: <Widget>[
-                          Icon(Icons.info_outline_rounded, size: 18, color: c.blue),
+                          Icon(
+                            Icons.info_outline_rounded,
+                            size: 18,
+                            color: c.blue,
+                          ),
                           const SizedBox(width: 8),
                           Expanded(
                             child: Text(
                               s.driveTrashNote,
-                              style: TextStyle(color: c.textPrimary, fontSize: 12),
+                              style: TextStyle(
+                                color: c.textPrimary,
+                                fontSize: 12,
+                              ),
                             ),
                           ),
                         ],
@@ -494,26 +553,43 @@ class RecycleBinScreen extends StatelessWidget {
                                 return Card(
                                   margin: const EdgeInsets.only(bottom: 10),
                                   child: ListTile(
-                                    leading: VaultTypeBadge(type: item.type, size: 40),
+                                    leading: VaultTypeBadge(
+                                      type: item.type,
+                                      size: 40,
+                                    ),
                                     title: Text(
                                       item.name,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(fontWeight: FontWeight.w700),
+                                      style: const TextStyle(
+                                        fontWeight: FontWeight.w700,
+                                      ),
                                     ),
-                                    subtitle: Text(FileNameHelper.formatBytes(item.sizeBytes)),
+                                    subtitle: Text(
+                                      FileNameHelper.formatBytes(
+                                        item.sizeBytes,
+                                      ),
+                                    ),
                                     trailing: Row(
                                       mainAxisSize: MainAxisSize.min,
                                       children: <Widget>[
                                         IconButton(
                                           tooltip: s.restore,
-                                          icon: Icon(Icons.restore_rounded, color: c.success),
-                                          onPressed: () => controller.restoreVaultItem(item),
+                                          icon: Icon(
+                                            Icons.restore_rounded,
+                                            color: c.success,
+                                          ),
+                                          onPressed: () =>
+                                              controller.restoreVaultItem(item),
                                         ),
                                         IconButton(
                                           tooltip: s.deleteForever,
-                                          icon: Icon(Icons.delete_forever_rounded, color: c.danger),
-                                          onPressed: () => controller.deleteVaultItemForever(item),
+                                          icon: Icon(
+                                            Icons.delete_forever_rounded,
+                                            color: c.danger,
+                                          ),
+                                          onPressed: () => controller
+                                              .deleteVaultItemForever(item),
                                         ),
                                       ],
                                     ),

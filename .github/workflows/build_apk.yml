@@ -20,7 +20,7 @@ jobs:
         uses: actions/checkout@v4
 
       - name: Set up Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
@@ -103,8 +103,12 @@ jobs:
           - **Signing Certificate SHA-1:** \`${SHA1}\`
           - **APK SHA-256:** \`${SHA256}\`
 
-          ### Google Sign-In Fix in v1.0.1
-          Uses Android Play Services \`AuthorizationClient\` directly (\`drive.appdata\` + \`drive.file\`), so you do **NOT** need \`serverClientId\` or \`google-services.json\`. Just register \`com.ajaydx.lockdx\` + the SHA-1 above in Google Cloud Console and add your Gmail as a Test User.
+          ### What's New in LockDX ${TAG}
+          - **Backup to Google Drive (No Login):** 1-tap encrypted \`.lockdx\` backup file saved via Android Share / Files directly into your Google Drive app — zero Cloud Console or OAuth needed.
+          - **Restore from Backup File:** Pick your \`.lockdx\` file from Drive or phone storage and enter your Master Password.
+          - **Google Sign-In Marked Optional (Advanced):** Never blocks beginners on OAuth setup; includes runtime APK SHA-1 & \`ApiException\` diagnostics.
+          - **Screenshots & Screen Recording Allowed by Default:** \`FLAG_SECURE\` is cleared by default in \`MainActivity.onCreate\`/\`onResume\`, and the \`Settings → Block Screenshots\` toggle defaults to OFF (turn ON anytime if you want extra privacy).
+          - **Aligned Android SDK/Toolchain:** \`compileSdk 36\`, \`targetSdk 36\`, \`minSdk 24\`, Java 17 across app & all plugins (including \`open_filex\`).
           EOF
           )
           if gh release view "$TAG" >/dev/null 2>&1; then

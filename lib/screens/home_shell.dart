@@ -51,15 +51,17 @@ class _HomeShellState extends State<HomeShell> {
                 : () async {
                     final res = await ctrl.syncNow(force: true);
                     if (!context.mounted) return;
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(content: Text(res.message)),
-                    );
+                    ScaffoldMessenger.of(context)
+                        .showSnackBar(SnackBar(content: Text(res.message)));
                   },
             icon: ctrl.isSyncing
                 ? SizedBox(
                     width: 18,
                     height: 18,
-                    child: CircularProgressIndicator(strokeWidth: 2, color: c.cyan),
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: c.cyan,
+                    ),
                   )
                 : Icon(
                     ctrl.isDriveConnected
@@ -71,7 +73,8 @@ class _HomeShellState extends State<HomeShell> {
           ThemeToggleIconButton(
             isDark: isDark,
             tooltip: s.switchThemeTooltip,
-            onToggle: () => ctrl.toggleLightDarkTheme(Theme.of(context).brightness),
+            onToggle: () =>
+                ctrl.toggleLightDarkTheme(Theme.of(context).brightness),
           ),
           const SizedBox(width: 4),
         ],

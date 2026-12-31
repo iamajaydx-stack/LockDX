@@ -34,7 +34,8 @@ class FaceAuthCapabilities {
   }
 
   /// True when Android reports a usable weak/face biometric prompt to apps.
-  bool get supportsAppFacePrompt => canAuthenticateWeak && (hasFaceFeature || !hasFingerprintFeature);
+  bool get supportsAppFacePrompt =>
+      canAuthenticateWeak && (hasFaceFeature || !hasFingerprintFeature);
 
   factory FaceAuthCapabilities.fromMap(Map<Object?, Object?> map) {
     return FaceAuthCapabilities(
@@ -56,16 +57,19 @@ class FaceAuthCapabilities {
 /// Face Lock capability detection, and auto-clearing clipboard.
 class SecurityService {
   SecurityService({FlutterSecureStorage? secureStorage})
-      : _secureStorage = secureStorage ??
-            const FlutterSecureStorage(
-              aOptions: AndroidOptions(
-                resetOnError: true,
-                migrateOnAlgorithmChange: true,
-                storageNamespace: 'lockdx_keystore',
-              ),
-            );
+    : _secureStorage =
+          secureStorage ??
+          const FlutterSecureStorage(
+            aOptions: AndroidOptions(
+              resetOnError: true,
+              migrateOnAlgorithmChange: true,
+              storageNamespace: 'lockdx_keystore',
+            ),
+          );
 
-  static const MethodChannel _channel = MethodChannel('com.ajaydx.lockdx/security');
+  static const MethodChannel _channel = MethodChannel(
+    'com.ajaydx.lockdx/security',
+  );
   static const String _faceDekKey = 'lockdx_face_dek';
   static const String _sessionDekKey = 'lockdx_session_dek';
 
@@ -75,7 +79,7 @@ class SecurityService {
 
   Future<void> setFlagSecure(bool enabled) async {
     try {
-      await _channel.invokeMethod<bool>('setFlagSecure', <String, dynamic>{
+      await _channel.invokeMethod<bool>('setScreenshotBlock', <String, dynamic>{
         'enabled': enabled,
       });
     } on PlatformException {
@@ -99,6 +103,16 @@ class SecurityService {
       // Return safe default below.
     }
     return const FaceAuthCapabilities();
+  }
+
+  Future<String> getSigningSha1() async {
+    try {
+      return (await _channel.invokeMethod<String>('getSigningSha1')) ?? '';
+    } on PlatformException {
+      return '';
+    } on MissingPluginException {
+      return '';
+    }
   }
 
   Future<void> saveFaceDek(String encodedDek) async {

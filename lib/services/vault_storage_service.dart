@@ -77,7 +77,7 @@ class VaultStorageService {
       language: AppLanguage.fromString(prefs.getString(_kLanguage)),
       autoLockSeconds: prefs.getInt(_kAutoLockSeconds) ?? 60,
       clipboardClearSeconds: prefs.getInt(_kClipboardClearSeconds) ?? 30,
-      screenshotBlockEnabled: prefs.getBool(_kScreenshotBlock) ?? true,
+      screenshotBlockEnabled: prefs.getBool(_kScreenshotBlock) ?? false,
       wifiOnlyMediaUploads: prefs.getBool(_kWifiOnlyMedia) ?? true,
       googleEmail: prefs.getString(_kGoogleEmail),
       lastSyncedAtMs: prefs.getInt(_kLastSyncedMs),
@@ -106,7 +106,8 @@ class VaultStorageService {
         prefs.setInt(_kLastSyncedMs, flags.lastSyncedAtMs!)
       else
         prefs.remove(_kLastSyncedMs),
-      if (flags.rootDriveFolderId != null && flags.rootDriveFolderId!.isNotEmpty)
+      if (flags.rootDriveFolderId != null &&
+          flags.rootDriveFolderId!.isNotEmpty)
         prefs.setString(_kRootDriveFolderId, flags.rootDriveFolderId!)
       else
         prefs.remove(_kRootDriveFolderId),
@@ -152,7 +153,7 @@ class VaultStorageService {
   }
 
   Future<({List<VaultMediaItem> items, List<VaultFolder> vaultFolders})>
-      loadMediaIndex() async {
+  loadMediaIndex() async {
     final raw = await _readTextIfExists(mediaIndexFileName);
     if (raw == null || raw.trim().isEmpty) {
       return (items: <VaultMediaItem>[], vaultFolders: <VaultFolder>[]);
@@ -162,8 +163,10 @@ class VaultStorageService {
       if (decoded is! Map<String, dynamic>) {
         return (items: <VaultMediaItem>[], vaultFolders: <VaultFolder>[]);
       }
-      final rawItems = (decoded['items'] as List<dynamic>?) ?? const <dynamic>[];
-      final rawFolders = (decoded['vaultFolders'] as List<dynamic>?) ?? const <dynamic>[];
+      final rawItems =
+          (decoded['items'] as List<dynamic>?) ?? const <dynamic>[];
+      final rawFolders =
+          (decoded['vaultFolders'] as List<dynamic>?) ?? const <dynamic>[];
       return (
         items: rawItems
             .whereType<Map<String, dynamic>>()
@@ -203,7 +206,10 @@ class VaultStorageService {
     VaultItemType? explicitType,
   }) async {
     if (knownSizeBytes > VaultMediaItem.maxSingleFileBytes) {
-      throw FileTooLargeException(knownSizeBytes, VaultMediaItem.maxSingleFileBytes);
+      throw FileTooLargeException(
+        knownSizeBytes,
+        VaultMediaItem.maxSingleFileBytes,
+      );
     }
 
     final ext = FileNameHelper.extractExtension(originalFileName);
@@ -226,7 +232,10 @@ class VaultStorageService {
         if (totalWritten > VaultMediaItem.maxSingleFileBytes) {
           await sink.close();
           if (await destFile.exists()) await destFile.delete();
-          throw FileTooLargeException(totalWritten, VaultMediaItem.maxSingleFileBytes);
+          throw FileTooLargeException(
+            totalWritten,
+            VaultMediaItem.maxSingleFileBytes,
+          );
         }
         sink.add(chunk);
       }
@@ -265,7 +274,10 @@ class VaultStorageService {
     return digest.toString();
   }
 
-  Future<String> buildDownloadDestinationPath(String itemId, String extension) async {
+  Future<String> buildDownloadDestinationPath(
+    String itemId,
+    String extension,
+  ) async {
     final dir = await getVaultMediaDirectory();
     final ext = extension.replaceAll('.', '').toLowerCase();
     return ext.isEmpty ? '${dir.path}/$itemId' : '${dir.path}/$itemId.$ext';

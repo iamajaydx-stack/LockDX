@@ -37,7 +37,9 @@ class SyncPolicy {
   }) {
     if (item.sizeBytes > VaultMediaItem.maxSingleFileBytes) return false;
     if (isAutoSync && !item.isAutoSyncEligible) return false;
-    if (wifiOnlyEnabled && !onUnmeteredNetwork && item.type != VaultItemType.document) {
+    if (wifiOnlyEnabled &&
+        !onUnmeteredNetwork &&
+        item.type != VaultItemType.document) {
       return false;
     }
     if (wifiOnlyEnabled &&

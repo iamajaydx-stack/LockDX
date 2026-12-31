@@ -87,8 +87,13 @@ class ResumableUploadHelper {
 
   /// Parses Drive HTTP 308 `Range` header (e.g. `bytes=0-2097151`) and returns
   /// the next byte offset (`2097152`), or `fallbackOffset` if missing.
-  static int parseNextOffsetFromRange(String? rangeHeader, {required int fallbackOffset}) {
-    if (rangeHeader == null || rangeHeader.trim().isEmpty) return fallbackOffset;
+  static int parseNextOffsetFromRange(
+    String? rangeHeader, {
+    required int fallbackOffset,
+  }) {
+    if (rangeHeader == null || rangeHeader.trim().isEmpty) {
+      return fallbackOffset;
+    }
     final match = RegExp(r'bytes=\d+-(\d+)').firstMatch(rangeHeader.trim());
     if (match == null) return fallbackOffset;
     final lastByte = int.tryParse(match.group(1) ?? '');
@@ -131,7 +136,8 @@ class GoogleDriveService {
 
   String? get currentEmail => _currentEmail;
   String? get currentDisplayName => _currentDisplayName;
-  bool get isSignedIn => _cachedAccessToken != null && _cachedAccessToken!.isNotEmpty;
+  bool get isSignedIn =>
+      _cachedAccessToken != null && _cachedAccessToken!.isNotEmpty;
 
   Future<void> _ensureInitialized() async {
     if (_initialized) return;
@@ -195,7 +201,9 @@ class GoogleDriveService {
     final httpClient = http.Client();
     try {
       final api = drive.DriveApi(_BearerAuthClient(accessToken, httpClient));
-      final about = await api.about.get($fields: 'user(emailAddress,displayName)');
+      final about = await api.about.get(
+        $fields: 'user(emailAddress,displayName)',
+      );
       final email = about.user?.emailAddress;
       if (email != null && email.isNotEmpty) {
         _currentEmail = email;
@@ -217,9 +225,8 @@ class GoogleDriveService {
       await _ensureInitialized();
       if (_cachedAccessToken != null && _cachedAccessToken!.isNotEmpty) {
         try {
-          await GoogleSignIn.instance.authorizationClient.clearAuthorizationToken(
-            accessToken: _cachedAccessToken!,
-          );
+          await GoogleSignIn.instance.authorizationClient
+              .clearAuthorizationToken(accessToken: _cachedAccessToken!);
         } catch (_) {}
       }
       await GoogleSignIn.instance.signOut();
@@ -250,7 +257,9 @@ class GoogleDriveService {
     }
     await signInInteractive();
     if (_cachedAccessToken == null || _cachedAccessToken!.isEmpty) {
-      throw const GoogleDriveAuthException('Please sign in to Google Drive first.');
+      throw const GoogleDriveAuthException(
+        'Please sign in to Google Drive first.',
+      );
     }
     return _cachedAccessToken!;
   }
@@ -259,7 +268,9 @@ class GoogleDriveService {
     Future<T> Function(drive.DriveApi api) action, {
     bool allowInteractiveAuth = false,
   }) async {
-    var token = await _obtainValidToken(allowInteractiveAuth: allowInteractiveAuth);
+    var token = await _obtainValidToken(
+      allowInteractiveAuth: allowInteractiveAuth,
+    );
     final httpClient = http.Client();
     try {
       try {
@@ -268,12 +279,13 @@ class GoogleDriveService {
       } on drive.DetailedApiRequestError catch (e) {
         if (e.status == 401) {
           try {
-            await GoogleSignIn.instance.authorizationClient.clearAuthorizationToken(
-              accessToken: token,
-            );
+            await GoogleSignIn.instance.authorizationClient
+                .clearAuthorizationToken(accessToken: token);
           } catch (_) {}
           _cachedAccessToken = null;
-          token = await _obtainValidToken(allowInteractiveAuth: allowInteractiveAuth);
+          token = await _obtainValidToken(
+            allowInteractiveAuth: allowInteractiveAuth,
+          );
           final retryApi = drive.DriveApi(_BearerAuthClient(token, httpClient));
           return await action(retryApi);
         }
@@ -292,50 +304,44 @@ class GoogleDriveService {
     String fileName, {
     bool allowInteractiveAuth = false,
   }) {
-    return _withDriveApi(
-      (api) async {
-        final res = await api.files.list(
-          spaces: 'appDataFolder',
-          q: "name = '${_escapeQuery(fileName)}' and trashed = false",
-          pageSize: 5,
-          $fields: 'files(id, name, modifiedTime)',
-        );
-        final file = res.files?.isNotEmpty == true ? res.files!.first : null;
-        if (file == null || file.id == null) return null;
-        return (id: file.id!, modifiedTime: file.modifiedTime);
-      },
-      allowInteractiveAuth: allowInteractiveAuth,
-    );
+    return _withDriveApi((api) async {
+      final res = await api.files.list(
+        spaces: 'appDataFolder',
+        q: "name = '${_escapeQuery(fileName)}' and trashed = false",
+        pageSize: 5,
+        $fields: 'files(id, name, modifiedTime)',
+      );
+      final file = res.files?.isNotEmpty == true ? res.files!.first : null;
+      if (file == null || file.id == null) return null;
+      return (id: file.id!, modifiedTime: file.modifiedTime);
+    }, allowInteractiveAuth: allowInteractiveAuth);
   }
 
   Future<String?> readAppDataText(
     String fileName, {
     bool allowInteractiveAuth = false,
   }) {
-    return _withDriveApi(
-      (api) async {
-        final res = await api.files.list(
-          spaces: 'appDataFolder',
-          q: "name = '${_escapeQuery(fileName)}' and trashed = false",
-          pageSize: 5,
-          $fields: 'files(id)',
-        );
-        final fileId = res.files?.isNotEmpty == true ? res.files!.first.id : null;
-        if (fileId == null) return null;
+    return _withDriveApi((api) async {
+      final res = await api.files.list(
+        spaces: 'appDataFolder',
+        q: "name = '${_escapeQuery(fileName)}' and trashed = false",
+        pageSize: 5,
+        $fields: 'files(id)',
+      );
+      final fileId = res.files?.isNotEmpty == true ? res.files!.first.id : null;
+      if (fileId == null) return null;
 
-        final media = await api.files.get(
-          fileId,
-          downloadOptions: drive.DownloadOptions.fullMedia,
-        );
-        if (media is! drive.Media) return null;
-        final bytes = await media.stream.fold<List<int>>(
-          <int>[],
-          (acc, chunk) => acc..addAll(chunk),
-        );
-        return utf8.decode(bytes);
-      },
-      allowInteractiveAuth: allowInteractiveAuth,
-    );
+      final media = await api.files.get(
+        fileId,
+        downloadOptions: drive.DownloadOptions.fullMedia,
+      );
+      if (media is! drive.Media) return null;
+      final bytes = await media.stream.fold<List<int>>(
+        <int>[],
+        (acc, chunk) => acc..addAll(chunk),
+      );
+      return utf8.decode(bytes);
+    }, allowInteractiveAuth: allowInteractiveAuth);
   }
 
   Future<String> writeAppDataText(
@@ -343,46 +349,45 @@ class GoogleDriveService {
     String textContent, {
     bool allowInteractiveAuth = false,
   }) {
-    return _withDriveApi(
-      (api) async {
-        final bytes = utf8.encode(textContent);
-        final media = drive.Media(
-          Stream<List<int>>.value(bytes),
-          bytes.length,
-          contentType: 'application/json',
-        );
+    return _withDriveApi((api) async {
+      final bytes = utf8.encode(textContent);
+      final media = drive.Media(
+        Stream<List<int>>.value(bytes),
+        bytes.length,
+        contentType: 'application/json',
+      );
 
-        final existing = await api.files.list(
-          spaces: 'appDataFolder',
-          q: "name = '${_escapeQuery(fileName)}' and trashed = false",
-          pageSize: 5,
-          $fields: 'files(id)',
-        );
-        final existingId = existing.files?.isNotEmpty == true ? existing.files!.first.id : null;
+      final existing = await api.files.list(
+        spaces: 'appDataFolder',
+        q: "name = '${_escapeQuery(fileName)}' and trashed = false",
+        pageSize: 5,
+        $fields: 'files(id)',
+      );
+      final existingId = existing.files?.isNotEmpty == true
+          ? existing.files!.first.id
+          : null;
 
-        if (existingId != null) {
-          final updated = await api.files.update(
-            drive.File(name: fileName),
-            existingId,
-            uploadMedia: media,
-            $fields: 'id',
-          );
-          return updated.id ?? existingId;
-        }
-
-        final created = await api.files.create(
-          drive.File(
-            name: fileName,
-            parents: const <String>['appDataFolder'],
-            mimeType: 'application/json',
-          ),
+      if (existingId != null) {
+        final updated = await api.files.update(
+          drive.File(name: fileName),
+          existingId,
           uploadMedia: media,
           $fields: 'id',
         );
-        return created.id ?? '';
-      },
-      allowInteractiveAuth: allowInteractiveAuth,
-    );
+        return updated.id ?? existingId;
+      }
+
+      final created = await api.files.create(
+        drive.File(
+          name: fileName,
+          parents: const <String>['appDataFolder'],
+          mimeType: 'application/json',
+        ),
+        uploadMedia: media,
+        $fields: 'id',
+      );
+      return created.id ?? '';
+    }, allowInteractiveAuth: allowInteractiveAuth);
   }
 
   // ---------------------------------------------------------------------------
@@ -394,7 +399,8 @@ class GoogleDriveService {
     bool allowInteractiveAuth = false,
   }) {
     return _withDriveApi(
-      (api) => _ensureRootVaultFolderInternal(api, cachedFolderId: cachedFolderId),
+      (api) =>
+          _ensureRootVaultFolderInternal(api, cachedFolderId: cachedFolderId),
       allowInteractiveAuth: allowInteractiveAuth,
     );
   }
@@ -421,7 +427,8 @@ class GoogleDriveService {
     }
 
     final search = await api.files.list(
-      q: "name = '${_escapeQuery(rootVaultFolderName)}' "
+      q:
+          "name = '${_escapeQuery(rootVaultFolderName)}' "
           "and mimeType = '$folderMimeType' and trashed = false",
       pageSize: 10,
       $fields: 'files(id, name, webViewLink)',
@@ -432,15 +439,13 @@ class GoogleDriveService {
     }
 
     final created = await api.files.create(
-      drive.File(
-        name: rootVaultFolderName,
-        mimeType: folderMimeType,
-      ),
+      drive.File(name: rootVaultFolderName, mimeType: folderMimeType),
       $fields: 'id, webViewLink',
     );
     return (
       id: created.id!,
-      webViewLink: created.webViewLink ??
+      webViewLink:
+          created.webViewLink ??
           'https://drive.google.com/drive/folders/${created.id}',
     );
   }
@@ -469,12 +474,15 @@ class GoogleDriveService {
     }
 
     final search = await api.files.list(
-      q: "'$parentId' in parents and name = '${_escapeQuery(name)}' "
+      q:
+          "'$parentId' in parents and name = '${_escapeQuery(name)}' "
           "and mimeType = '$folderMimeType' and trashed = false",
       pageSize: 5,
       $fields: 'files(id)',
     );
-    if (search.files != null && search.files!.isNotEmpty && search.files!.first.id != null) {
+    if (search.files != null &&
+        search.files!.isNotEmpty &&
+        search.files!.first.id != null) {
       return search.files!.first.id!;
     }
 
@@ -559,7 +567,9 @@ class GoogleDriveService {
       String? removeParents = previousParentId;
       if (removeParents == null) {
         final meta = await api.files.get(driveFileId, $fields: 'parents');
-        if (meta is drive.File && meta.parents != null && meta.parents!.isNotEmpty) {
+        if (meta is drive.File &&
+            meta.parents != null &&
+            meta.parents!.isNotEmpty) {
           removeParents = meta.parents!.join(',');
         }
       }
@@ -599,100 +609,100 @@ class GoogleDriveService {
     Map<String, String> cachedDefaultIds = const <String, String>{},
     bool allowInteractiveAuth = false,
   }) {
-    return _withDriveApi(
-      (api) async {
-        final root = await _ensureRootVaultFolderInternal(
-          api,
-          cachedFolderId: cachedRootId,
-        );
-        final defaultIds = await _ensureAllDefaultSubfoldersInternal(
-          api,
-          rootFolderId: root.id,
-          cachedIds: cachedDefaultIds,
-        );
+    return _withDriveApi((api) async {
+      final root = await _ensureRootVaultFolderInternal(
+        api,
+        cachedFolderId: cachedRootId,
+      );
+      final defaultIds = await _ensureAllDefaultSubfoldersInternal(
+        api,
+        rootFolderId: root.id,
+        cachedIds: cachedDefaultIds,
+      );
 
-        final defaultIdSet = defaultIds.values.toSet();
-        final folders = <VaultFolder>[];
-        final files = <VaultMediaItem>[];
-        final queue = <String>[root.id];
-        final visited = <String>{};
+      final defaultIdSet = defaultIds.values.toSet();
+      final folders = <VaultFolder>[];
+      final files = <VaultMediaItem>[];
+      final queue = <String>[root.id];
+      final visited = <String>{};
 
-        while (queue.isNotEmpty) {
-          final parentId = queue.removeAt(0);
-          if (!visited.add(parentId)) continue;
+      while (queue.isNotEmpty) {
+        final parentId = queue.removeAt(0);
+        if (!visited.add(parentId)) continue;
 
-          String? pageToken;
-          do {
-            final res = await api.files.list(
-              q: "'$parentId' in parents and trashed = false",
-              pageSize: 100,
-              pageToken: pageToken,
-              $fields:
-                  'nextPageToken, files(id, name, mimeType, size, webViewLink, createdTime, modifiedTime)',
-            );
-            for (final f in res.files ?? const <drive.File>[]) {
-              final id = f.id;
-              final name = f.name ?? 'Untitled';
-              if (id == null) continue;
-              final created = (f.createdTime ?? DateTime.now()).toUtc();
-              final updated = (f.modifiedTime ?? created).toUtc();
+        String? pageToken;
+        do {
+          final res = await api.files.list(
+            q: "'$parentId' in parents and trashed = false",
+            pageSize: 100,
+            pageToken: pageToken,
+            $fields: 'nextPageToken, files(id, name, mimeType, size, webViewLink, createdTime, modifiedTime)',
+          );
+          for (final f in res.files ?? const <drive.File>[]) {
+            final id = f.id;
+            final name = f.name ?? 'Untitled';
+            if (id == null) continue;
+            final created = (f.createdTime ?? DateTime.now()).toUtc();
+            final updated = (f.modifiedTime ?? created).toUtc();
 
-              if (f.mimeType == folderMimeType) {
-                queue.add(id);
-                if (!defaultIdSet.contains(id)) {
-                  folders.add(
-                    VaultFolder(
-                      id: 'drive_folder_$id',
-                      name: name,
-                      scope: VaultFolderScope.vault,
-                      driveFolderId: id,
-                      colorKey: _colorKeyForIndex(folders.length),
-                      createdAt: created,
-                      updatedAt: updated,
-                    ),
-                  );
-                }
-              } else {
-                final ext = FileNameHelper.extractExtension(name);
-                final type = _inferTypeFromParentOrExt(parentId, defaultIds, ext);
-                final folderId = defaultIdSet.contains(parentId) || parentId == root.id
-                    ? null
-                    : 'drive_folder_$parentId';
-                files.add(
-                  VaultMediaItem(
-                    id: 'drive_file_$id',
+            if (f.mimeType == folderMimeType) {
+              queue.add(id);
+              if (!defaultIdSet.contains(id)) {
+                folders.add(
+                  VaultFolder(
+                    id: 'drive_folder_$id',
                     name: name,
-                    originalFileName: name,
-                    extension: ext,
-                    mimeType: f.mimeType ?? FileNameHelper.mimeTypeForExtension(ext),
-                    type: type,
-                    folderId: folderId,
-                    driveFileId: id,
-                    webViewLink: f.webViewLink ??
-                        'https://drive.google.com/file/d/$id/view',
-                    sizeBytes: int.tryParse(f.size ?? '0') ?? 0,
-                    syncStatus: SyncStatus.cloudOnly,
+                    scope: VaultFolderScope.vault,
+                    driveFolderId: id,
+                    colorKey: _colorKeyForIndex(folders.length),
                     createdAt: created,
                     updatedAt: updated,
                   ),
                 );
               }
+            } else {
+              final ext = FileNameHelper.extractExtension(name);
+              final type = _inferTypeFromParentOrExt(parentId, defaultIds, ext);
+              final folderId =
+                  defaultIdSet.contains(parentId) || parentId == root.id
+                  ? null
+                  : 'drive_folder_$parentId';
+              files.add(
+                VaultMediaItem(
+                  id: 'drive_file_$id',
+                  name: name,
+                  originalFileName: name,
+                  extension: ext,
+                  mimeType:
+                      f.mimeType ?? FileNameHelper.mimeTypeForExtension(ext),
+                  type: type,
+                  folderId: folderId,
+                  driveFileId: id,
+                  webViewLink:
+                      f.webViewLink ??
+                      'https://drive.google.com/file/d/$id/view',
+                  sizeBytes: int.tryParse(f.size ?? '0') ?? 0,
+                  syncStatus: SyncStatus.cloudOnly,
+                  createdAt: created,
+                  updatedAt: updated,
+                ),
+              );
             }
-            pageToken = res.nextPageToken;
-          } while (pageToken != null);
-        }
+          }
+          pageToken = res.nextPageToken;
+        } while (pageToken != null);
+      }
 
-        return DriveFolderSnapshot(
-          rootFolderId: root.id,
-          rootWebViewLink: root.webViewLink ??
-              'https://drive.google.com/drive/folders/${root.id}',
-          defaultFolderIds: defaultIds,
-          folders: folders,
-          files: files,
-        );
-      },
-      allowInteractiveAuth: allowInteractiveAuth,
-    );
+      return DriveFolderSnapshot(
+        rootFolderId: root.id,
+        rootWebViewLink:
+            root.webViewLink ??
+            'https://drive.google.com/drive/folders/${root.id}',
+        defaultFolderIds: defaultIds,
+        folders: folders,
+        files: files,
+      );
+    }, allowInteractiveAuth: allowInteractiveAuth);
   }
 
   /// Uploads an unencrypted Vault file using resumable chunked upload for files
@@ -707,7 +717,8 @@ class GoogleDriveService {
     void Function(double progress)? onProgress,
   }) async {
     final length = await localFile.length();
-    if (forceResumable || length > ResumableUploadHelper.resumableThresholdBytes) {
+    if (forceResumable ||
+        length > ResumableUploadHelper.resumableThresholdBytes) {
       return uploadMediaResumable(
         localFile: localFile,
         name: name,
@@ -737,7 +748,9 @@ class GoogleDriveService {
           final id = updated.id ?? existingDriveFileId;
           return (
             driveFileId: id,
-            webViewLink: updated.webViewLink ?? 'https://drive.google.com/file/d/$id/view',
+            webViewLink:
+                updated.webViewLink ??
+                'https://drive.google.com/file/d/$id/view',
           );
         } on drive.DetailedApiRequestError catch (e) {
           if (e.status != 404) rethrow;
@@ -761,7 +774,8 @@ class GoogleDriveService {
       final id = created.id!;
       return (
         driveFileId: id,
-        webViewLink: created.webViewLink ?? 'https://drive.google.com/file/d/$id/view',
+        webViewLink:
+            created.webViewLink ?? 'https://drive.google.com/file/d/$id/view',
       );
     });
     onProgress?.call(1.0);
@@ -786,7 +800,8 @@ class GoogleDriveService {
     RandomAccessFile? raf;
 
     try {
-      final isUpdate = existingDriveFileId != null && existingDriveFileId.isNotEmpty;
+      final isUpdate =
+          existingDriveFileId != null && existingDriveFileId.isNotEmpty;
       final initUri = isUpdate
           ? Uri.parse(
               'https://www.googleapis.com/upload/drive/v3/files/$existingDriveFileId'
@@ -904,7 +919,9 @@ class GoogleDriveService {
         }
 
         if (response == null) {
-          throw const GoogleDriveAuthException('Resumable upload chunk failed.');
+          throw const GoogleDriveAuthException(
+            'Resumable upload chunk failed.',
+          );
         }
 
         if (response.statusCode == 308) {
@@ -919,7 +936,10 @@ class GoogleDriveService {
 
         if (response.statusCode >= 200 && response.statusCode < 300) {
           onProgress?.call(1.0);
-          return _parseDriveFileResult(response, fallbackId: existingDriveFileId);
+          return _parseDriveFileResult(
+            response,
+            fallbackId: existingDriveFileId,
+          );
         }
 
         throw GoogleDriveAuthException(
@@ -927,7 +947,9 @@ class GoogleDriveService {
         );
       }
 
-      throw const GoogleDriveAuthException('Resumable upload ended before completion.');
+      throw const GoogleDriveAuthException(
+        'Resumable upload ended before completion.',
+      );
     } finally {
       await raf?.close();
       client.close();
@@ -962,7 +984,8 @@ class GoogleDriveService {
     if (response.body.trim().isNotEmpty) {
       final decoded = jsonDecode(response.body) as Map<String, dynamic>;
       final id = (decoded['id'] as String?) ?? fallbackId ?? '';
-      final link = (decoded['webViewLink'] as String?) ??
+      final link =
+          (decoded['webViewLink'] as String?) ??
           'https://drive.google.com/file/d/$id/view';
       return (driveFileId: id, webViewLink: link);
     }
@@ -987,7 +1010,9 @@ class GoogleDriveService {
         downloadOptions: drive.DownloadOptions.fullMedia,
       );
       if (result is! drive.Media) {
-        throw const GoogleDriveAuthException('Could not stream file from Google Drive.');
+        throw const GoogleDriveAuthException(
+          'Could not stream file from Google Drive.',
+        );
       }
 
       final tmp = File('${destinationFile.path}.download');
@@ -1038,17 +1063,61 @@ class GoogleDriveService {
     return value.replaceAll('\\', '\\\\').replaceAll("'", "\\'");
   }
 
-  String _friendlySignInError(GoogleSignInException e) {
-    final desc = (e.description ?? '').toLowerCase();
-    if (e.code == GoogleSignInExceptionCode.clientConfigurationError ||
-        desc.contains('developer_error') ||
-        desc.contains('10:')) {
-      return 'Google Sign-In is not configured for this APK SHA-1 yet. '
-          'Please follow README_GOOGLE_DRIVE_SETUP.md to add com.ajaydx.lockdx and SHA-1 in Google Cloud Console.';
+  String _friendlySignInError(
+    GoogleSignInException e, {
+    String signingSha1 = '',
+  }) {
+    return formatSignInError(
+      code: e.code,
+      description: e.description,
+      signingSha1: signingSha1,
+    );
+  }
+
+  /// Decodes Android Play Services `ApiException` / `SDK reported an exception`
+  /// messages into clear actionable diagnostics (including `com.ajaydx.lockdx` + SHA-1).
+  static String formatSignInError({
+    required GoogleSignInExceptionCode code,
+    String? description,
+    String signingSha1 = '',
+  }) {
+    final raw = (description ?? '').trim();
+    final lower = raw.toLowerCase();
+    final shaLine = signingSha1.isNotEmpty
+        ? '\nInstalled APK SHA-1: $signingSha1'
+        : '';
+
+    if (code == GoogleSignInExceptionCode.clientConfigurationError ||
+        lower.contains('developer_error') ||
+        lower.contains('unknown calling package') ||
+        RegExp(r'\b10\s*:').hasMatch(lower) ||
+        lower.contains('status code: 10')) {
+      return 'OAuth config mismatch (ApiException 10).\n'
+          'Register package com.ajaydx.lockdx + this exact SHA-1 in Google Cloud Console '
+          '(Android OAuth Client ID).$shaLine\nRaw: $raw';
     }
-    if (e.code == GoogleSignInExceptionCode.providerConfigurationError) {
-      return 'Google Play Services or OAuth provider error. Check README_GOOGLE_DRIVE_SETUP.md.';
+    if (lower.contains('12500') || lower.contains('access_denied')) {
+      return 'OAuth consent / scope rejected (12500).\n'
+          'Enable Google Drive API, add scopes drive.appdata + drive.file, '
+          'and add your Gmail under Test Users in Google Cloud Console.$shaLine\nRaw: $raw';
     }
-    return e.description ?? 'Google Sign-In failed (${e.code.name}).';
+    if (lower.contains('12501') || code == GoogleSignInExceptionCode.canceled) {
+      return 'Google Sign-In was canceled.';
+    }
+    if (RegExp(r'\b7\s*:').hasMatch(lower) || lower.contains('network_error')) {
+      return 'Network error during Google Sign-In (code 7). Check internet and retry.';
+    }
+    if (RegExp(r'\b16\s*:').hasMatch(lower) ||
+        lower.contains('cannot find a matching credential')) {
+      return 'Google Play Services account/credential error (code 16). '
+          'Confirm package com.ajaydx.lockdx + SHA-1 match in Google Cloud Console.$shaLine\nRaw: $raw';
+    }
+    if (code == GoogleSignInExceptionCode.providerConfigurationError) {
+      return 'Google Play Services or OAuth provider error. '
+          'Check README_GOOGLE_DRIVE_SETUP.md.$shaLine\nRaw: $raw';
+    }
+    return raw.isNotEmpty
+        ? '$raw$shaLine'
+        : 'Google Sign-In failed (${code.name}).$shaLine';
   }
 }

@@ -42,7 +42,8 @@ class _LockDXAppState extends State<LockDXApp> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused || state == AppLifecycleState.inactive) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
       if (state == AppLifecycleState.paused) {
         widget.controller.onAppPaused();
       }

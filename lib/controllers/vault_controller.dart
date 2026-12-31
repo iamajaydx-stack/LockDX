@@ -8,6 +8,7 @@ import 'package:uuid/uuid.dart';
 
 import '../i18n/app_strings.dart';
 import '../models/vault_models.dart';
+import '../services/backup_file_service.dart';
 import '../services/crypto_service.dart';
 import '../services/face_auth_service.dart';
 import '../services/google_drive_service.dart';
@@ -40,15 +41,17 @@ class VaultController extends ChangeNotifier {
     GoogleDriveService? driveService,
     PasswordGeneratorService? generatorService,
     Connectivity? connectivity,
-  })  : _bootFlags = initialBootFlags,
-        _storage = storageService ?? VaultStorageService(),
-        _crypto = cryptoService ?? CryptoService(),
-        _security = securityService ?? SecurityService(),
-        _drive = driveService ?? GoogleDriveService(),
-        _generator = generatorService ?? PasswordGeneratorService(),
-        _connectivity = connectivity ?? Connectivity() {
+  }) : _bootFlags = initialBootFlags,
+       _storage = storageService ?? VaultStorageService(),
+       _crypto = cryptoService ?? CryptoService(),
+       _security = securityService ?? SecurityService(),
+       _drive = driveService ?? GoogleDriveService(),
+       _generator = generatorService ?? PasswordGeneratorService(),
+       _connectivity = connectivity ?? Connectivity() {
     _faceAuth = faceAuthService ?? FaceAuthService(securityService: _security);
-    _gate = _bootFlags.isVaultSetup ? AppAuthGate.locked : AppAuthGate.needsSetup;
+    _gate = _bootFlags.isVaultSetup
+        ? AppAuthGate.locked
+        : AppAuthGate.needsSetup;
   }
 
   static const Uuid _uuid = Uuid();
@@ -93,10 +96,12 @@ class VaultController extends ChangeNotifier {
   bool get isSyncing => _isSyncing;
   String? get statusMessage => _statusMessage;
   String? get googleEmail => _drive.currentEmail ?? _bootFlags.googleEmail;
-  bool get isDriveConnected => _drive.isSignedIn || (_bootFlags.googleEmail?.isNotEmpty ?? false);
+  bool get isDriveConnected =>
+      _drive.isSignedIn || (_bootFlags.googleEmail?.isNotEmpty ?? false);
   bool get hasPendingRestore => _pendingRestoreManifestJson != null;
   String? get pendingRestoreEmail => _pendingRestoreEmail;
-  String? get rootDriveFolderId => _manifest?.rootDriveFolderId ?? _bootFlags.rootDriveFolderId;
+  String? get rootDriveFolderId =>
+      _manifest?.rootDriveFolderId ?? _bootFlags.rootDriveFolderId;
   String? get rootDriveWebViewLink =>
       _rootDriveWebViewLink ??
       (rootDriveFolderId != null
@@ -112,8 +117,10 @@ class VaultController extends ChangeNotifier {
       _passwords.where((e) => !e.isDeleted).toList();
   List<PasswordEntry> get deletedPasswords =>
       _passwords.where((e) => e.isDeleted).toList();
-  List<VaultFolder> get passwordFolders => List<VaultFolder>.unmodifiable(_passwordFolders);
-  List<VaultFolder> get vaultFolders => List<VaultFolder>.unmodifiable(_vaultFolders);
+  List<VaultFolder> get passwordFolders =>
+      List<VaultFolder>.unmodifiable(_passwordFolders);
+  List<VaultFolder> get vaultFolders =>
+      List<VaultFolder>.unmodifiable(_vaultFolders);
   List<VaultMediaItem> get activeMediaItems =>
       _mediaItems.where((e) => !e.isDeleted).toList();
   List<VaultMediaItem> get deletedMediaItems =>
@@ -123,16 +130,19 @@ class VaultController extends ChangeNotifier {
 
   double? transferProgressFor(String itemId) => _transferProgress[itemId];
   bool isItemUploading(String itemId) =>
-      _transferProgress.containsKey(itemId) && (_transferIsUpload[itemId] ?? true);
+      _transferProgress.containsKey(itemId) &&
+      (_transferIsUpload[itemId] ?? true);
   bool isItemDownloading(String itemId) =>
-      _transferProgress.containsKey(itemId) && !(_transferIsUpload[itemId] ?? true);
+      _transferProgress.containsKey(itemId) &&
+      !(_transferIsUpload[itemId] ?? true);
 
   List<VaultMediaItem> get pendingUploadMediaItems => _mediaItems
       .where(
         (e) =>
             !e.isDeleted &&
             e.hasLocalCopy &&
-            (e.syncStatus == SyncStatus.pendingUpload || e.syncStatus == SyncStatus.localOnly),
+            (e.syncStatus == SyncStatus.pendingUpload ||
+                e.syncStatus == SyncStatus.localOnly),
       )
       .toList();
 
@@ -158,7 +168,9 @@ class VaultController extends ChangeNotifier {
   Future<void> performPostFirstFrameInit() async {
     await _security.setFlagSecure(_bootFlags.screenshotBlockEnabled);
 
-    if (_bootFlags.isVaultSetup && !_bootFlags.appLockEnabled && _gate == AppAuthGate.locked) {
+    if (_bootFlags.isVaultSetup &&
+        !_bootFlags.appLockEnabled &&
+        _gate == AppAuthGate.locked) {
       await _trySessionUnlockWithoutPrompt();
     }
   }
@@ -169,7 +181,10 @@ class VaultController extends ChangeNotifier {
       final encoded = await _security.readSessionDek();
       if (manifest == null || encoded == null || encoded.isEmpty) return;
       final candidate = _crypto.decodeKeyBase64(encoded);
-      final valid = await _crypto.verifyDek(candidate, manifest.verificationToken);
+      final valid = await _crypto.verifyDek(
+        candidate,
+        manifest.verificationToken,
+      );
       if (!valid) {
         _crypto.wipeKey(candidate);
         await _security.wipeSessionDek();
@@ -193,7 +208,9 @@ class VaultController extends ChangeNotifier {
   void onAppPaused() {
     _debouncer.pause();
     _backgroundedAt = DateTime.now().toUtc();
-    if (isUnlocked && _bootFlags.appLockEnabled && _bootFlags.autoLockSeconds == 0) {
+    if (isUnlocked &&
+        _bootFlags.appLockEnabled &&
+        _bootFlags.autoLockSeconds == 0) {
       lockVault();
     }
   }
@@ -204,7 +221,8 @@ class VaultController extends ChangeNotifier {
     _backgroundedAt = null;
     if (!isUnlocked || !_bootFlags.appLockEnabled || bgAt == null) return;
     final limit = _bootFlags.autoLockSeconds;
-    if (limit >= 0 && DateTime.now().toUtc().difference(bgAt).inSeconds >= limit) {
+    if (limit >= 0 &&
+        DateTime.now().toUtc().difference(bgAt).inSeconds >= limit) {
       lockVault();
     }
   }
@@ -217,7 +235,9 @@ class VaultController extends ChangeNotifier {
     _passwordFolders = <VaultFolder>[];
     _mediaItems = <VaultMediaItem>[];
     _vaultFolders = <VaultFolder>[];
-    _gate = _bootFlags.isVaultSetup ? AppAuthGate.locked : AppAuthGate.needsSetup;
+    _gate = _bootFlags.isVaultSetup
+        ? AppAuthGate.locked
+        : AppAuthGate.needsSetup;
     notifyListeners();
   }
 
@@ -242,7 +262,10 @@ class VaultController extends ChangeNotifier {
       );
       final payloadJson = payload.toJsonString();
       final hash = _crypto.sha256HexString(payloadJson);
-      final envelope = await _crypto.encryptJsonMap(payload.toJson(), bundle.dek);
+      final envelope = await _crypto.encryptJsonMap(
+        payload.toJson(),
+        bundle.dek,
+      );
 
       final manifest = VaultManifest(
         saltBase64: bundle.saltBase64,
@@ -341,7 +364,10 @@ class VaultController extends ChangeNotifier {
       return const FaceAuthResult(status: FaceAuthStatus.unavailable);
     }
     final candidate = _crypto.decodeKeyBase64(encoded);
-    final valid = await _crypto.verifyDek(candidate, manifest.verificationToken);
+    final valid = await _crypto.verifyDek(
+      candidate,
+      manifest.verificationToken,
+    );
     if (!valid) {
       _crypto.wipeKey(candidate);
       await _security.wipeFaceDek();
@@ -579,7 +605,9 @@ class VaultController extends ChangeNotifier {
 
   Future<void> updatePassword(PasswordEntry updated) async {
     final stamped = updated.copyWith(updatedAt: DateTime.now().toUtc());
-    _passwords = _passwords.map((e) => e.id == stamped.id ? stamped : e).toList();
+    _passwords = _passwords
+        .map((e) => e.id == stamped.id ? stamped : e)
+        .toList();
     notifyListeners();
     await _persistPasswordsLocallyAndScheduleSync();
   }
@@ -607,7 +635,10 @@ class VaultController extends ChangeNotifier {
   Future<void> togglePinPassword(String id) async {
     _passwords = _passwords.map((e) {
       if (e.id != id) return e;
-      return e.copyWith(isFavorite: !e.isFavorite, updatedAt: DateTime.now().toUtc());
+      return e.copyWith(
+        isFavorite: !e.isFavorite,
+        updatedAt: DateTime.now().toUtc(),
+      );
     }).toList();
     notifyListeners();
     await _persistPasswordsLocallyAndScheduleSync();
@@ -654,10 +685,15 @@ class VaultController extends ChangeNotifier {
     final now = DateTime.now().toUtc();
     String? driveFolderId;
 
-    if (scope == VaultFolderScope.vault && isDriveConnected && _drive.isSignedIn) {
+    if (scope == VaultFolderScope.vault &&
+        isDriveConnected &&
+        _drive.isSignedIn) {
       try {
-        final rootId = rootDriveFolderId ??
-            (await _drive.ensureRootVaultFolder(cachedFolderId: rootDriveFolderId)).id;
+        final rootId =
+            rootDriveFolderId ??
+            (await _drive.ensureRootVaultFolder(
+              cachedFolderId: rootDriveFolderId,
+            )).id;
         driveFolderId = await _drive.createDriveFolder(
           name.trim(),
           parentFolderId: rootId,
@@ -696,13 +732,21 @@ class VaultController extends ChangeNotifier {
 
     if (folder.scope == VaultFolderScope.passwords) {
       _passwordFolders = _passwordFolders
-          .map((f) => f.id == folder.id ? f.copyWith(name: trimmed, updatedAt: now) : f)
+          .map(
+            (f) => f.id == folder.id
+                ? f.copyWith(name: trimmed, updatedAt: now)
+                : f,
+          )
           .toList();
       notifyListeners();
       await _persistPasswordsLocallyAndScheduleSync();
     } else {
       _vaultFolders = _vaultFolders
-          .map((f) => f.id == folder.id ? f.copyWith(name: trimmed, updatedAt: now) : f)
+          .map(
+            (f) => f.id == folder.id
+                ? f.copyWith(name: trimmed, updatedAt: now)
+                : f,
+          )
           .toList();
       notifyListeners();
       await _persistMediaIndexLocally();
@@ -721,7 +765,9 @@ class VaultController extends ChangeNotifier {
     final now = DateTime.now().toUtc();
 
     if (folder.scope == VaultFolderScope.passwords) {
-      _passwordFolders = _passwordFolders.where((f) => f.id != folder.id).toList();
+      _passwordFolders = _passwordFolders
+          .where((f) => f.id != folder.id)
+          .toList();
       _passwords = _passwords.map((e) {
         if (e.folderId != folder.id) return e;
         return e.copyWith(
@@ -736,7 +782,9 @@ class VaultController extends ChangeNotifier {
     }
 
     _vaultFolders = _vaultFolders.where((f) => f.id != folder.id).toList();
-    final affectedItems = _mediaItems.where((i) => i.folderId == folder.id).toList();
+    final affectedItems = _mediaItems
+        .where((i) => i.folderId == folder.id)
+        .toList();
     _mediaItems = _mediaItems.map((i) {
       if (i.folderId != folder.id) return i;
       return i.copyWith(
@@ -808,13 +856,21 @@ class VaultController extends ChangeNotifier {
     return item;
   }
 
-  Future<void> renameVaultItem(VaultMediaItem item, String requestedName) async {
+  Future<void> renameVaultItem(
+    VaultMediaItem item,
+    String requestedName,
+  ) async {
     final newName = FileNameHelper.renamePreservingExtension(
       requestedName,
       item.extension,
     );
-    final updated = item.copyWith(name: newName, updatedAt: DateTime.now().toUtc());
-    _mediaItems = _mediaItems.map((i) => i.id == item.id ? updated : i).toList();
+    final updated = item.copyWith(
+      name: newName,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    _mediaItems = _mediaItems
+        .map((i) => i.id == item.id ? updated : i)
+        .toList();
     notifyListeners();
     await _persistMediaIndexLocally();
 
@@ -825,10 +881,18 @@ class VaultController extends ChangeNotifier {
     }
   }
 
-  Future<void> moveVaultItemToFolder(VaultMediaItem item, String? folderId) async {
+  Future<void> moveVaultItemToFolder(
+    VaultMediaItem item,
+    String? folderId,
+  ) async {
     final oldFolderId = item.folderId;
-    final updated = item.copyWith(folderId: folderId, updatedAt: DateTime.now().toUtc());
-    _mediaItems = _mediaItems.map((i) => i.id == item.id ? updated : i).toList();
+    final updated = item.copyWith(
+      folderId: folderId,
+      updatedAt: DateTime.now().toUtc(),
+    );
+    _mediaItems = _mediaItems
+        .map((i) => i.id == item.id ? updated : i)
+        .toList();
     notifyListeners();
     await _persistMediaIndexLocally();
 
@@ -866,7 +930,8 @@ class VaultController extends ChangeNotifier {
   Future<String?> _resolveDriveParentForItem(VaultMediaItem item) async {
     var manifest = _manifest;
     final rootInfo = await _drive.ensureRootVaultFolder(
-      cachedFolderId: manifest?.rootDriveFolderId ?? _bootFlags.rootDriveFolderId,
+      cachedFolderId:
+          manifest?.rootDriveFolderId ?? _bootFlags.rootDriveFolderId,
     );
     final defaults = await _drive.ensureDefaultSubfolders(
       rootFolderId: rootInfo.id,
@@ -885,7 +950,9 @@ class VaultController extends ChangeNotifier {
     await _storage.saveBootFlags(_bootFlags);
 
     if (item.folderId != null) {
-      final matches = _vaultFolders.where((f) => f.id == item.folderId).toList();
+      final matches = _vaultFolders
+          .where((f) => f.id == item.folderId)
+          .toList();
       if (matches.isNotEmpty) {
         final folder = matches.first;
         if (folder.driveFolderId != null && folder.driveFolderId!.isNotEmpty) {
@@ -896,7 +963,10 @@ class VaultController extends ChangeNotifier {
           parentFolderId: rootInfo.id,
         );
         _vaultFolders = _vaultFolders
-            .map((f) => f.id == folder.id ? f.copyWith(driveFolderId: createdId) : f)
+            .map(
+              (f) =>
+                  f.id == folder.id ? f.copyWith(driveFolderId: createdId) : f,
+            )
             .toList();
         await _persistMediaIndexLocally();
         return createdId;
@@ -992,7 +1062,9 @@ class VaultController extends ChangeNotifier {
         syncStatus: SyncStatus.synced,
         updatedAt: DateTime.now().toUtc(),
       );
-      _mediaItems = _mediaItems.map((i) => i.id == item.id ? updated : i).toList();
+      _mediaItems = _mediaItems
+          .map((i) => i.id == item.id ? updated : i)
+          .toList();
       _transferProgress.remove(item.id);
       _transferIsUpload.remove(item.id);
       await _persistMediaIndexLocally();
@@ -1002,7 +1074,9 @@ class VaultController extends ChangeNotifier {
       _transferProgress.remove(item.id);
       _transferIsUpload.remove(item.id);
       final errored = item.copyWith(syncStatus: SyncStatus.error);
-      _mediaItems = _mediaItems.map((i) => i.id == item.id ? errored : i).toList();
+      _mediaItems = _mediaItems
+          .map((i) => i.id == item.id ? errored : i)
+          .toList();
       await _persistMediaIndexLocally();
       notifyListeners();
       return SyncOperationResult(success: false, message: e.toString());
@@ -1049,7 +1123,10 @@ class VaultController extends ChangeNotifier {
       notifyListeners();
       var lastPct = -1;
 
-      final destPath = await _storage.buildDownloadDestinationPath(item.id, item.extension);
+      final destPath = await _storage.buildDownloadDestinationPath(
+        item.id,
+        item.extension,
+      );
       await _drive.downloadMediaStreaming(
         driveFileId: item.driveFileId!,
         destinationFile: File(destPath),
@@ -1070,7 +1147,9 @@ class VaultController extends ChangeNotifier {
         syncStatus: SyncStatus.synced,
         updatedAt: DateTime.now().toUtc(),
       );
-      _mediaItems = _mediaItems.map((i) => i.id == item.id ? updated : i).toList();
+      _mediaItems = _mediaItems
+          .map((i) => i.id == item.id ? updated : i)
+          .toList();
       await _persistMediaIndexLocally();
       notifyListeners();
       return SyncOperationResult(success: true, message: strings.synced);
@@ -1086,9 +1165,13 @@ class VaultController extends ChangeNotifier {
     await _storage.deleteLocalFileIfPresent(item.localPath);
     final updated = item.copyWith(
       localPath: null,
-      syncStatus: item.driveFileId != null ? SyncStatus.cloudOnly : SyncStatus.localOnly,
+      syncStatus: item.driveFileId != null
+          ? SyncStatus.cloudOnly
+          : SyncStatus.localOnly,
     );
-    _mediaItems = _mediaItems.map((i) => i.id == item.id ? updated : i).toList();
+    _mediaItems = _mediaItems
+        .map((i) => i.id == item.id ? updated : i)
+        .toList();
     notifyListeners();
     await _persistMediaIndexLocally();
   }
@@ -1096,7 +1179,10 @@ class VaultController extends ChangeNotifier {
   Future<void> softDeleteVaultItem(VaultMediaItem item) async {
     final now = DateTime.now().toUtc();
     _mediaItems = _mediaItems
-        .map((i) => i.id == item.id ? i.copyWith(deletedAt: now, updatedAt: now) : i)
+        .map(
+          (i) =>
+              i.id == item.id ? i.copyWith(deletedAt: now, updatedAt: now) : i,
+        )
         .toList();
     notifyListeners();
     await _persistMediaIndexLocally();
@@ -1111,7 +1197,10 @@ class VaultController extends ChangeNotifier {
   Future<void> restoreVaultItem(VaultMediaItem item) async {
     final now = DateTime.now().toUtc();
     _mediaItems = _mediaItems
-        .map((i) => i.id == item.id ? i.copyWith(deletedAt: null, updatedAt: now) : i)
+        .map(
+          (i) =>
+              i.id == item.id ? i.copyWith(deletedAt: null, updatedAt: now) : i,
+        )
         .toList();
     notifyListeners();
     await _persistMediaIndexLocally();
@@ -1150,7 +1239,12 @@ class VaultController extends ChangeNotifier {
       await syncNow(force: true);
       return null;
     } on GoogleDriveAuthException catch (e) {
-      return e.isCanceled ? null : e.message;
+      if (e.isCanceled) return null;
+      final sha1 = await _security.getSigningSha1();
+      if (sha1.isNotEmpty && !e.message.contains(sha1)) {
+        return '${e.message}\n\nPackage: com.ajaydx.lockdx\nAPK SHA-1: $sha1';
+      }
+      return e.message;
     } catch (e) {
       return e.toString();
     } finally {
@@ -1163,10 +1257,7 @@ class VaultController extends ChangeNotifier {
     _debouncer.cancel();
     await _drive.signOut();
     await _security.wipeFaceDek();
-    _bootFlags = _bootFlags.copyWith(
-      googleEmail: null,
-      faceLockEnabled: false,
-    );
+    _bootFlags = _bootFlags.copyWith(googleEmail: null, faceLockEnabled: false);
     await _storage.saveBootFlags(_bootFlags);
     notifyListeners();
   }
@@ -1211,7 +1302,10 @@ class VaultController extends ChangeNotifier {
     final dek = _dek;
     var manifest = _manifest;
     if (dek == null || manifest == null) {
-      return const SyncOperationResult(success: false, message: 'Vault is locked.');
+      return const SyncOperationResult(
+        success: false,
+        message: 'Vault is locked.',
+      );
     }
 
     _isSyncing = true;
@@ -1247,11 +1341,19 @@ class VaultController extends ChangeNotifier {
       final remotePasswordsEnv = await _drive.readAppDataText(
         GoogleDriveService.appDataPasswordsName,
       );
-      if (remotePasswordsEnv != null && remotePasswordsEnv.trim().isNotEmpty && !reasonEdit) {
+      if (remotePasswordsEnv != null &&
+          remotePasswordsEnv.trim().isNotEmpty &&
+          !reasonEdit) {
         try {
-          final decryptedRemote = await _crypto.decryptJsonMap(remotePasswordsEnv, dek);
+          final decryptedRemote = await _crypto.decryptJsonMap(
+            remotePasswordsEnv,
+            dek,
+          );
           final remotePayload = EncryptedVaultPayload.fromJson(decryptedRemote);
-          _passwords = _mergePasswordsByUpdatedAt(_passwords, remotePayload.passwords);
+          _passwords = _mergePasswordsByUpdatedAt(
+            _passwords,
+            remotePayload.passwords,
+          );
           _passwordFolders = _mergeFoldersByUpdatedAt(
             _passwordFolders,
             remotePayload.passwordFolders,
@@ -1274,12 +1376,16 @@ class VaultController extends ChangeNotifier {
       )) {
         final env = await _crypto.encryptJsonMap(payload.toJson(), dek);
         await _storage.saveEncryptedPasswordsEnvelope(env);
-        await _drive.writeAppDataText(GoogleDriveService.appDataPasswordsName, env);
+        await _drive.writeAppDataText(
+          GoogleDriveService.appDataPasswordsName,
+          env,
+        );
       }
 
       // 3. Refresh visible `LockDX Vault` metadata only (NEVER auto-download media!).
       final tree = await _drive.fetchVaultMetadataTree(
-        cachedRootId: manifest.rootDriveFolderId ?? _bootFlags.rootDriveFolderId,
+        cachedRootId:
+            manifest.rootDriveFolderId ?? _bootFlags.rootDriveFolderId,
         cachedDefaultIds: manifest.defaultDriveFolders,
       );
       _rootDriveWebViewLink = tree.rootWebViewLink;
@@ -1294,7 +1400,8 @@ class VaultController extends ChangeNotifier {
                 !i.isDeleted &&
                 i.isAutoSyncEligible &&
                 i.hasLocalCopy &&
-                (i.syncStatus == SyncStatus.pendingUpload || i.syncStatus == SyncStatus.localOnly),
+                (i.syncStatus == SyncStatus.pendingUpload ||
+                    i.syncStatus == SyncStatus.localOnly),
           )
           .toList();
       for (final doc in autoDocs) {
@@ -1344,7 +1451,8 @@ class VaultController extends ChangeNotifier {
         map[r.id] = r;
       }
     }
-    return map.values.toList()..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
+    return map.values.toList()
+      ..sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
   }
 
   List<VaultFolder> _mergeFoldersByUpdatedAt(
@@ -1374,11 +1482,15 @@ class VaultController extends ChangeNotifier {
         if (f.driveFolderId == null) f,
     ];
     for (final rf in remote) {
-      final lf = rf.driveFolderId == null ? null : byDriveId.remove(rf.driveFolderId);
+      final lf = rf.driveFolderId == null
+          ? null
+          : byDriveId.remove(rf.driveFolderId);
       if (lf == null) {
         result.add(rf);
       } else {
-        result.add(rf.updatedAt.isAfter(lf.updatedAt) ? rf.copyWith(id: lf.id) : lf);
+        result.add(
+          rf.updatedAt.isAfter(lf.updatedAt) ? rf.copyWith(id: lf.id) : lf,
+        );
       }
     }
     // Keep any remaining local folders that were deleted externally? Wait: drop stale if not found?
@@ -1403,7 +1515,9 @@ class VaultController extends ChangeNotifier {
     ];
 
     for (final rm in remote) {
-      final lm = rm.driveFileId == null ? null : byDriveId.remove(rm.driveFileId);
+      final lm = rm.driveFileId == null
+          ? null
+          : byDriveId.remove(rm.driveFileId);
       if (lm == null) {
         result.add(rm);
       } else {
@@ -1412,8 +1526,12 @@ class VaultController extends ChangeNotifier {
             name: rm.updatedAt.isAfter(lm.updatedAt) ? rm.name : lm.name,
             webViewLink: rm.webViewLink ?? lm.webViewLink,
             sizeBytes: rm.sizeBytes > 0 ? rm.sizeBytes : lm.sizeBytes,
-            syncStatus: lm.hasLocalCopy ? SyncStatus.synced : SyncStatus.cloudOnly,
-            updatedAt: rm.updatedAt.isAfter(lm.updatedAt) ? rm.updatedAt : lm.updatedAt,
+            syncStatus: lm.hasLocalCopy
+                ? SyncStatus.synced
+                : SyncStatus.cloudOnly,
+            updatedAt: rm.updatedAt.isAfter(lm.updatedAt)
+                ? rm.updatedAt
+                : lm.updatedAt,
           ),
         );
       }
@@ -1422,7 +1540,9 @@ class VaultController extends ChangeNotifier {
     // Items deleted externally on Drive: keep local copy safely marked localOnly.
     for (final orphan in byDriveId.values) {
       if (orphan.hasLocalCopy) {
-        result.add(orphan.copyWith(driveFileId: null, syncStatus: SyncStatus.localOnly));
+        result.add(
+          orphan.copyWith(driveFileId: null, syncStatus: SyncStatus.localOnly),
+        );
       }
     }
     result.sort((a, b) => b.updatedAt.compareTo(a.updatedAt));
@@ -1496,7 +1616,9 @@ class VaultController extends ChangeNotifier {
 
   /// Enables Face Lock after verifying the Master Password and storing the DEK
   /// inside Android Keystore-backed `flutter_secure_storage`.
-  Future<String?> enableFaceLockWithMasterPassword(String masterPassword) async {
+  Future<String?> enableFaceLockWithMasterPassword(
+    String masterPassword,
+  ) async {
     final manifest = _manifest ?? await _storage.loadManifest();
     if (manifest == null) return strings.wrongMasterPassword;
     try {
@@ -1587,6 +1709,154 @@ class VaultController extends ChangeNotifier {
       clearAfterSeconds: _bootFlags.clipboardClearSeconds,
       sensitive: sensitive,
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Zero-Login Encrypted `.lockdx` Backup & Restore (Google Drive App / Files)
+  // ---------------------------------------------------------------------------
+
+  ParsedBackupFile? _pendingBackupFile;
+  bool get hasPendingBackupFile => _pendingBackupFile != null;
+
+  /// Creates one AES-256-GCM encrypted `.lockdx` backup file containing the
+  /// wrapped DEK manifest, encrypted passwords/folders/notes/Recycle Bin, and
+  /// encrypted Vault custom folder metadata.
+  Future<File> exportEncryptedBackupFile() async {
+    final dek = _dek;
+    final manifest = _manifest ?? await _storage.loadManifest();
+    if (dek == null || manifest == null) {
+      throw StateError('Unlock your vault before creating a backup.');
+    }
+    final content = await BackupFileService.buildEncryptedBackupJson(
+      crypto: _crypto,
+      dek: dek,
+      manifest: manifest,
+      passwords: _passwords,
+      passwordFolders: _passwordFolders,
+      vaultFolders: _vaultFolders,
+    );
+    return BackupFileService.writeTempBackupFile(content: content);
+  }
+
+  /// Validates and stages a `.lockdx` file selected from Google Drive or phone storage.
+  String? stageBackupFileForRestore(String rawJson) {
+    try {
+      _pendingBackupFile = BackupFileService.parseBackupJson(rawJson);
+      notifyListeners();
+      return null;
+    } on InvalidBackupFileException {
+      return strings.invalidBackupFile;
+    } catch (_) {
+      return strings.invalidBackupFile;
+    }
+  }
+
+  void clearPendingBackupFile() {
+    _pendingBackupFile = null;
+    notifyListeners();
+  }
+
+  /// Verifies [masterPassword] against the staged `.lockdx` file and restores
+  /// passwords, password folders, Recycle Bin, and Vault folder metadata.
+  /// If already unlocked, safely merges entries by `updatedAt` without wiping data.
+  Future<String?> completeRestoreFromFile(
+    String masterPassword, {
+    String? rawJsonOverride,
+    bool useIsolate = true,
+  }) async {
+    final parsed = rawJsonOverride != null
+        ? BackupFileService.parseBackupJson(rawJsonOverride)
+        : _pendingBackupFile;
+    if (parsed == null) return strings.invalidBackupFile;
+
+    _isBusy = true;
+    notifyListeners();
+    try {
+      final backupDek = await _crypto.unlockWithMasterPassword(
+        masterPassword: masterPassword,
+        saltBase64: parsed.manifest.saltBase64,
+        iterations: parsed.manifest.pbkdf2Iterations,
+        wrappedDek: parsed.manifest.wrappedDek,
+        verificationToken: parsed.manifest.verificationToken,
+        useIsolate: useIsolate,
+      );
+
+      final decryptedMap = await _crypto.decryptJsonMap(
+        parsed.encryptedPasswordsEnvelope,
+        backupDek,
+        useIsolate: useIsolate,
+      );
+      final payload = EncryptedVaultPayload.fromJson(decryptedMap);
+
+      var restoredVaultFolders = <VaultFolder>[];
+      final vfEnv = parsed.encryptedVaultFoldersEnvelope;
+      if (vfEnv != null && vfEnv.trim().isNotEmpty) {
+        try {
+          final vfMap = await _crypto.decryptJsonMap(
+            vfEnv,
+            backupDek,
+            useIsolate: useIsolate,
+          );
+          final rawVf =
+              (vfMap['vaultFolders'] as List<dynamic>?) ?? const <dynamic>[];
+          restoredVaultFolders = rawVf
+              .whereType<Map<String, dynamic>>()
+              .map(VaultFolder.fromJson)
+              .toList();
+        } catch (_) {
+          // Keep empty if optional metadata missing.
+        }
+      }
+
+      if (isUnlocked && _dek != null && _manifest != null) {
+        // Safe merge into currently unlocked vault (never wipes existing entries).
+        _passwords = _mergePasswordsByUpdatedAt(_passwords, payload.passwords);
+        _passwordFolders = _mergeFoldersByUpdatedAt(
+          _passwordFolders,
+          payload.passwordFolders,
+        );
+        _vaultFolders = _mergeFoldersByUpdatedAt(
+          _vaultFolders,
+          restoredVaultFolders,
+        );
+        _crypto.wipeKey(backupDek);
+        await _persistPasswordsLocallyAndScheduleSync();
+        await _persistMediaIndexLocally();
+      } else {
+        // Fresh device / locked restore.
+        final now = DateTime.now().toUtc();
+        final newManifest = parsed.manifest.copyWith(updatedAt: now);
+        await _storage.saveManifest(newManifest);
+        await _storage.saveEncryptedPasswordsEnvelope(
+          parsed.encryptedPasswordsEnvelope,
+        );
+        await _storage.saveMediaIndex(
+          items: _mediaItems,
+          vaultFolders: restoredVaultFolders,
+        );
+        _manifest = newManifest;
+        _dek = backupDek;
+        _passwords = payload.passwords;
+        _passwordFolders = payload.passwordFolders;
+        _vaultFolders = restoredVaultFolders;
+        _bootFlags = _bootFlags.copyWith(
+          isVaultSetup: true,
+          lastSyncedAtMs: now.millisecondsSinceEpoch,
+        );
+        await _storage.saveBootFlags(_bootFlags);
+        _gate = AppAuthGate.unlocked;
+      }
+
+      _pendingBackupFile = null;
+      return null;
+    } on InvalidMasterPasswordException {
+      return strings.wrongMasterPassword;
+    } catch (e) {
+      return e.toString();
+    } finally {
+      _isBusy = false;
+      notifyListeners();
+    }
   }
 
   Future<void> wipeLocalVault() async {

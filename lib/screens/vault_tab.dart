@@ -126,7 +126,15 @@ class _VaultTabState extends State<VaultTab> {
         final picked = await FilePicker.pickFile(
           type: FileType.custom,
           allowedExtensions: const <String>[
-            'pdf', 'doc', 'docx', 'xls', 'xlsx', 'ppt', 'pptx', 'txt', 'csv',
+            'pdf',
+            'doc',
+            'docx',
+            'xls',
+            'xlsx',
+            'ppt',
+            'pptx',
+            'txt',
+            'csv',
           ],
         );
         if (picked == null) return;
@@ -146,17 +154,15 @@ class _VaultTabState extends State<VaultTab> {
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
       return;
     }
 
     if (sizeBytes > VaultMediaItem.maxSingleFileBytes) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.fileTooLarge)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(s.fileTooLarge)));
       return;
     }
 
@@ -178,14 +184,12 @@ class _VaultTabState extends State<VaultTab> {
       );
     } on FileTooLargeException {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(s.fileTooLarge)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(s.fileTooLarge)));
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 
@@ -248,9 +252,8 @@ class _VaultTabState extends State<VaultTab> {
               child: Text(s.cancel),
             ),
             FilledButton(
-              onPressed: () => Navigator.of(ctx).pop(
-                (displayName: nameCtrl.text, folderId: chosenFolder),
-              ),
+              onPressed: () => Navigator.of(ctx)
+                  .pop((displayName: nameCtrl.text, folderId: chosenFolder)),
               child: Text(s.save),
             ),
           ],
@@ -262,7 +265,8 @@ class _VaultTabState extends State<VaultTab> {
   }
 
   Future<void> _handleItemTap(VaultMediaItem item) async {
-    if (item.type == VaultItemType.apk || item.extension.toLowerCase() == 'apk') {
+    if (item.type == VaultItemType.apk ||
+        item.extension.toLowerCase() == 'apk') {
       await _showApkSafeActionsSheet(item);
       return;
     }
@@ -271,9 +275,8 @@ class _VaultTabState extends State<VaultTab> {
       if (item.driveFileId != null) {
         final res = await widget.controller.downloadVaultItem(item);
         if (!mounted) return;
-        ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text(res.message)),
-        );
+        ScaffoldMessenger.of(context)
+            .showSnackBar(SnackBar(content: Text(res.message)));
       }
       return;
     }
@@ -316,9 +319,8 @@ class _VaultTabState extends State<VaultTab> {
 
     final res = await OpenFilex.open(file.path, type: item.mimeType);
     if (res.type != ResultType.done && mounted) {
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(res.message)),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(res.message)));
     }
   }
 
@@ -345,7 +347,10 @@ class _VaultTabState extends State<VaultTab> {
                       item.name,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(fontWeight: FontWeight.w700, fontSize: 15),
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w700,
+                        fontSize: 15,
+                      ),
                     ),
                   ),
                 ],
@@ -379,7 +384,10 @@ class _VaultTabState extends State<VaultTab> {
               const SizedBox(height: 8),
               if (item.hasLocalCopy)
                 ListTile(
-                  leading: Icon(Icons.download_for_offline_rounded, color: c.success),
+                  leading: Icon(
+                    Icons.download_for_offline_rounded,
+                    color: c.success,
+                  ),
                   title: Text(s.saveToDownloads),
                   onTap: () {
                     Navigator.of(ctx).pop();
@@ -406,10 +414,14 @@ class _VaultTabState extends State<VaultTab> {
                 ),
               ListTile(
                 leading: Icon(
-                  item.hasLocalCopy ? Icons.cloud_upload_rounded : Icons.cloud_download_rounded,
+                  item.hasLocalCopy
+                      ? Icons.cloud_upload_rounded
+                      : Icons.cloud_download_rounded,
                   color: c.purple,
                 ),
-                title: Text(item.hasLocalCopy ? s.uploadToDrive : s.downloadFromDrive),
+                title: Text(
+                  item.hasLocalCopy ? s.uploadToDrive : s.downloadFromDrive,
+                ),
                 onTap: () {
                   Navigator.of(ctx).pop();
                   _handleTransferAction(item);
@@ -451,18 +463,16 @@ class _VaultTabState extends State<VaultTab> {
           data: file.openRead().map(_toUint8List),
         );
         if (uri != null && mounted) {
-          ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text(s.savedToLocation)),
-          );
+          ScaffoldMessenger.of(context)
+              .showSnackBar(SnackBar(content: Text(s.savedToLocation)));
         }
       } else {
         await _shareItem(item);
       }
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(content: Text(e.toString())),
-      );
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(e.toString())));
     }
   }
 
@@ -484,14 +494,15 @@ class _VaultTabState extends State<VaultTab> {
         ? await widget.controller.uploadVaultItem(item)
         : await widget.controller.downloadVaultItem(item);
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(res.message)),
-    );
+    ScaffoldMessenger.of(context)
+        .showSnackBar(SnackBar(content: Text(res.message)));
   }
 
   Future<void> _showRenameDialog(VaultMediaItem item) async {
     final s = widget.controller.strings;
-    final ctrl = TextEditingController(text: FileNameHelper.stripExtension(item.name));
+    final ctrl = TextEditingController(
+      text: FileNameHelper.stripExtension(item.name),
+    );
     final newName = await showDialog<String>(
       context: context,
       builder: (ctx) => AlertDialog(
@@ -625,21 +636,26 @@ class _VaultTabState extends State<VaultTab> {
                       ),
                       onPressed: () => _openDriveUrl(ctrl.rootDriveWebViewLink),
                       icon: const Icon(Icons.open_in_new_rounded, size: 15),
-                      label: Text(s.openDriveFolder, style: const TextStyle(fontSize: 12)),
+                      label: Text(
+                        s.openDriveFolder,
+                        style: const TextStyle(fontSize: 12),
+                      ),
                     ),
                     if (pendingCount > 0)
                       OutlinedButton.icon(
                         style: OutlinedButton.styleFrom(
                           visualDensity: VisualDensity.compact,
-                          side: BorderSide(color: c.warning.withValues(alpha: 0.6)),
+                          side: BorderSide(
+                            color: c.warning.withValues(alpha: 0.6),
+                          ),
                           foregroundColor: c.warning,
                         ),
                         onPressed: () async {
                           final res = await ctrl.syncPendingMediaBatch();
                           if (!context.mounted) return;
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(content: Text(res.message)),
-                          );
+                          ScaffoldMessenger.of(
+                            context,
+                          ).showSnackBar(SnackBar(content: Text(res.message)));
                         },
                         icon: const Icon(Icons.cloud_upload_rounded, size: 15),
                         label: Text(
@@ -657,7 +673,11 @@ class _VaultTabState extends State<VaultTab> {
             padding: const EdgeInsets.fromLTRB(18, 0, 18, 8),
             child: Row(
               children: <Widget>[
-                Icon(Icons.info_outline_rounded, size: 14, color: c.textSecondary),
+                Icon(
+                  Icons.info_outline_rounded,
+                  size: 14,
+                  color: c.textSecondary,
+                ),
                 const SizedBox(width: 6),
                 Expanded(
                   child: Text(
@@ -723,7 +743,8 @@ class _VaultTabState extends State<VaultTab> {
                       ),
                       label: Text(f.name),
                       selected: _selectedFolderId == f.id,
-                      onSelected: (_) => setState(() => _selectedFolderId = f.id),
+                      onSelected: (_) =>
+                          setState(() => _selectedFolderId = f.id),
                       visualDensity: VisualDensity.compact,
                       showCheckmark: false,
                     ),
@@ -732,7 +753,10 @@ class _VaultTabState extends State<VaultTab> {
                 Padding(
                   padding: const EdgeInsets.only(left: 6),
                   child: ActionChip(
-                    avatar: const Icon(Icons.create_new_folder_outlined, size: 14),
+                    avatar: const Icon(
+                      Icons.create_new_folder_outlined,
+                      size: 14,
+                    ),
                     label: Text(s.newFolder),
                     visualDensity: VisualDensity.compact,
                     onPressed: () {
@@ -790,7 +814,8 @@ class _VaultTabState extends State<VaultTab> {
                       final item = filtered[idx];
                       final progress = ctrl.transferProgressFor(item.id);
                       final isUploading = ctrl.isItemUploading(item.id);
-                      final isApk = item.type == VaultItemType.apk ||
+                      final isApk =
+                          item.type == VaultItemType.apk ||
                           item.extension.toLowerCase() == 'apk';
 
                       return Card(
@@ -815,7 +840,10 @@ class _VaultTabState extends State<VaultTab> {
                                           height: 46,
                                           fit: BoxFit.cover,
                                           errorBuilder: (_, _, _) =>
-                                              VaultTypeBadge(type: item.type, size: 46),
+                                              VaultTypeBadge(
+                                                type: item.type,
+                                                size: 46,
+                                              ),
                                         ),
                                       )
                                     else
@@ -823,7 +851,8 @@ class _VaultTabState extends State<VaultTab> {
                                     const SizedBox(width: 12),
                                     Expanded(
                                       child: Column(
-                                        crossAxisAlignment: CrossAxisAlignment.start,
+                                        crossAxisAlignment:
+                                            CrossAxisAlignment.start,
                                         children: <Widget>[
                                           Text(
                                             item.name,
@@ -848,17 +877,24 @@ class _VaultTabState extends State<VaultTab> {
                                           const SizedBox(height: 6),
                                           SyncStatusBadge(
                                             status: item.syncStatus,
-                                            label: s.syncStatusLabel(item.syncStatus),
+                                            label: s.syncStatusLabel(
+                                              item.syncStatus,
+                                            ),
                                           ),
                                         ],
                                       ),
                                     ),
                                     PopupMenuButton<String>(
-                                      icon: Icon(Icons.more_vert_rounded, color: c.textSecondary),
+                                      icon: Icon(
+                                        Icons.more_vert_rounded,
+                                        color: c.textSecondary,
+                                      ),
                                       onSelected: (action) async {
                                         switch (action) {
                                           case 'open_drive':
-                                            await _openDriveUrl(item.webViewLink);
+                                            await _openDriveUrl(
+                                              item.webViewLink,
+                                            );
                                           case 'save_downloads':
                                             await _saveToDownloads(item);
                                           case 'share':
@@ -870,61 +906,72 @@ class _VaultTabState extends State<VaultTab> {
                                           case 'transfer':
                                             await _handleTransferAction(item);
                                           case 'remove_local':
-                                            await ctrl.removeLocalMediaCopy(item);
-                                          case 'delete':
-                                            await ctrl.softDeleteVaultItem(item);
-                                            if (!context.mounted) return;
-                                            ScaffoldMessenger.of(context).showSnackBar(
-                                              SnackBar(content: Text(s.movedToBin)),
+                                            await ctrl.removeLocalMediaCopy(
+                                              item,
                                             );
+                                          case 'delete':
+                                            await ctrl.softDeleteVaultItem(
+                                              item,
+                                            );
+                                            if (!context.mounted) return;
+                                            ScaffoldMessenger.of(context)
+                                                .showSnackBar(
+                                                  SnackBar(
+                                                    content: Text(s.movedToBin),
+                                                  ),
+                                                );
                                         }
                                       },
-                                      itemBuilder: (_) => <PopupMenuEntry<String>>[
-                                        if (isApk && item.hasLocalCopy)
-                                          PopupMenuItem<String>(
-                                            value: 'save_downloads',
-                                            child: Text(s.saveToDownloads),
-                                          ),
-                                        if (item.hasLocalCopy)
-                                          PopupMenuItem<String>(
-                                            value: 'share',
-                                            child: Text(s.shareFile),
-                                          ),
-                                        if (item.driveFileId != null)
-                                          PopupMenuItem<String>(
-                                            value: 'open_drive',
-                                            child: Text(s.openInDrive),
-                                          ),
-                                        PopupMenuItem<String>(
-                                          value: 'transfer',
-                                          child: Text(
-                                            item.hasLocalCopy
-                                                ? s.uploadToDrive
-                                                : s.downloadFromDrive,
-                                          ),
-                                        ),
-                                        PopupMenuItem<String>(
-                                          value: 'rename',
-                                          child: Text(s.rename),
-                                        ),
-                                        PopupMenuItem<String>(
-                                          value: 'move',
-                                          child: Text(s.moveToFolder),
-                                        ),
-                                        if (item.hasLocalCopy && item.driveFileId != null)
-                                          PopupMenuItem<String>(
-                                            value: 'remove_local',
-                                            child: Text(s.removeLocalCopy),
-                                          ),
-                                        const PopupMenuDivider(),
-                                        PopupMenuItem<String>(
-                                          value: 'delete',
-                                          child: Text(
-                                            s.deleteToBin,
-                                            style: TextStyle(color: c.danger),
-                                          ),
-                                        ),
-                                      ],
+                                      itemBuilder: (_) =>
+                                          <PopupMenuEntry<String>>[
+                                            if (isApk && item.hasLocalCopy)
+                                              PopupMenuItem<String>(
+                                                value: 'save_downloads',
+                                                child: Text(s.saveToDownloads),
+                                              ),
+                                            if (item.hasLocalCopy)
+                                              PopupMenuItem<String>(
+                                                value: 'share',
+                                                child: Text(s.shareFile),
+                                              ),
+                                            if (item.driveFileId != null)
+                                              PopupMenuItem<String>(
+                                                value: 'open_drive',
+                                                child: Text(s.openInDrive),
+                                              ),
+                                            PopupMenuItem<String>(
+                                              value: 'transfer',
+                                              child: Text(
+                                                item.hasLocalCopy
+                                                    ? s.uploadToDrive
+                                                    : s.downloadFromDrive,
+                                              ),
+                                            ),
+                                            PopupMenuItem<String>(
+                                              value: 'rename',
+                                              child: Text(s.rename),
+                                            ),
+                                            PopupMenuItem<String>(
+                                              value: 'move',
+                                              child: Text(s.moveToFolder),
+                                            ),
+                                            if (item.hasLocalCopy &&
+                                                item.driveFileId != null)
+                                              PopupMenuItem<String>(
+                                                value: 'remove_local',
+                                                child: Text(s.removeLocalCopy),
+                                              ),
+                                            const PopupMenuDivider(),
+                                            PopupMenuItem<String>(
+                                              value: 'delete',
+                                              child: Text(
+                                                s.deleteToBin,
+                                                style: TextStyle(
+                                                  color: c.danger,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
                                     ),
                                   ],
                                 ),
@@ -933,22 +980,31 @@ class _VaultTabState extends State<VaultTab> {
                                   Padding(
                                     padding: const EdgeInsets.only(right: 8),
                                     child: Column(
-                                      crossAxisAlignment: CrossAxisAlignment.start,
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
                                       children: <Widget>[
                                         ClipRRect(
-                                          borderRadius: BorderRadius.circular(4),
+                                          borderRadius: BorderRadius.circular(
+                                            4,
+                                          ),
                                           child: LinearProgressIndicator(
                                             value: progress,
                                             minHeight: 5,
                                             backgroundColor: c.surfaceElevated,
-                                            color: isUploading ? c.cyan : c.purple,
+                                            color: isUploading
+                                                ? c.cyan
+                                                : c.purple,
                                           ),
                                         ),
                                         const SizedBox(height: 4),
                                         Text(
                                           isUploading
-                                              ? s.uploadingPercent((progress * 100).round())
-                                              : s.downloadingPercent((progress * 100).round()),
+                                              ? s.uploadingPercent(
+                                                  (progress * 100).round(),
+                                                )
+                                              : s.downloadingPercent(
+                                                  (progress * 100).round(),
+                                                ),
                                           style: TextStyle(
                                             color: c.cyan,
                                             fontSize: 11,

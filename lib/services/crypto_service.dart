@@ -6,7 +6,9 @@ import 'package:cryptography/cryptography.dart';
 import 'package:flutter/foundation.dart';
 
 class InvalidMasterPasswordException implements Exception {
-  const InvalidMasterPasswordException([this.message = 'Incorrect Master Password']);
+  const InvalidMasterPasswordException([
+    this.message = 'Incorrect Master Password',
+  ]);
   final String message;
 
   @override
@@ -54,10 +56,7 @@ class _EncryptRequest {
 }
 
 class _DecryptRequest {
-  const _DecryptRequest({
-    required this.envelope,
-    required this.keyBytes,
-  });
+  const _DecryptRequest({required this.envelope, required this.keyBytes});
 
   final Map<String, dynamic> envelope;
   final Uint8List keyBytes;
@@ -99,11 +98,7 @@ Future<Uint8List> _aesGcmDecryptWorker(_DecryptRequest req) async {
   final nonce = base64Decode(req.envelope['n'] as String);
   final cipherText = base64Decode(req.envelope['c'] as String);
   final macBytes = base64Decode(req.envelope['t'] as String);
-  final box = SecretBox(
-    cipherText,
-    nonce: nonce,
-    mac: Mac(macBytes),
-  );
+  final box = SecretBox(cipherText, nonce: nonce, mac: Mac(macBytes));
   final clearBytes = await algorithm.decrypt(box, secretKey: secretKey);
   return Uint8List.fromList(clearBytes);
 }
@@ -233,7 +228,11 @@ class CryptoService {
       useIsolate: useIsolate,
     );
     try {
-      final wrappedDek = await encryptBytes(currentDek, newKek, useIsolate: false);
+      final wrappedDek = await encryptBytes(
+        currentDek,
+        newKek,
+        useIsolate: false,
+      );
       return VaultCryptoBundle(
         dek: Uint8List.fromList(currentDek),
         saltBase64: base64Encode(salt),
@@ -251,7 +250,11 @@ class CryptoService {
     Map<String, dynamic> verificationToken,
   ) async {
     try {
-      final bytes = await decryptBytes(verificationToken, dek, useIsolate: false);
+      final bytes = await decryptBytes(
+        verificationToken,
+        dek,
+        useIsolate: false,
+      );
       return utf8.decode(bytes) == verificationMarker;
     } catch (_) {
       return false;
@@ -284,7 +287,9 @@ class CryptoService {
       envelope: envelope,
       keyBytes: Uint8List.fromList(keyBytes),
     );
-    if (useIsolate && cipherB64 != null && cipherB64.length >= isolateThresholdBytes) {
+    if (useIsolate &&
+        cipherB64 != null &&
+        cipherB64.length >= isolateThresholdBytes) {
       return compute(_aesGcmDecryptWorker, req);
     }
     return _aesGcmDecryptWorker(req);
@@ -324,7 +329,8 @@ class CryptoService {
 
   String encodeKeyBase64(Uint8List keyBytes) => base64Encode(keyBytes);
 
-  Uint8List decodeKeyBase64(String encoded) => Uint8List.fromList(base64Decode(encoded));
+  Uint8List decodeKeyBase64(String encoded) =>
+      Uint8List.fromList(base64Decode(encoded));
 
   /// Best-effort in-memory wiping when locking or signing out.
   void wipeKey(Uint8List? keyBytes) {

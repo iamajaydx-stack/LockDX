@@ -52,13 +52,22 @@ class PasswordGeneratorOptions {
 }
 
 class PasswordGeneratorService {
-  PasswordGeneratorService({Random? random}) : _random = random ?? Random.secure();
+  PasswordGeneratorService({Random? random})
+    : _random = random ?? Random.secure();
 
   static const String uppercaseChars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ';
   static const String lowercaseChars = 'abcdefghijklmnopqrstuvwxyz';
   static const String numberChars = '0123456789';
   static const String symbolChars = '!@#\$%^&*()-_=+[]{}<>?';
-  static const Set<String> ambiguousChars = <String>{'0', 'O', 'o', '1', 'l', 'I', '|'};
+  static const Set<String> ambiguousChars = <String>{
+    '0',
+    'O',
+    'o',
+    '1',
+    'l',
+    'I',
+    '|',
+  };
 
   static const int minLength = 8;
   static const int maxLength = 48;
@@ -97,7 +106,9 @@ class PasswordGeneratorService {
     }
 
     if (activeSets.isEmpty) {
-      activeSets.add(_filterAmbiguous(lowercaseChars, options.excludeAmbiguous));
+      activeSets.add(
+        _filterAmbiguous(lowercaseChars, options.excludeAmbiguous),
+      );
     }
 
     final combined = activeSets.join();

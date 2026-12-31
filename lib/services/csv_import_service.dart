@@ -116,10 +116,29 @@ class CsvImportService {
     }
 
     final nameCol = findCol(const <String>['name', 'title', 'app', 'site']);
-    final urlCol = findCol(const <String>['url', 'uri', 'website', 'login_uri']);
-    final userCol = findCol(const <String>['username', 'user', 'email', 'login_username']);
-    final passCol = findCol(const <String>['password', 'pass', 'login_password']);
-    final noteCol = findCol(const <String>['note', 'notes', 'comment', 'comments']);
+    final urlCol = findCol(const <String>[
+      'url',
+      'uri',
+      'website',
+      'login_uri',
+    ]);
+    final userCol = findCol(const <String>[
+      'username',
+      'user',
+      'email',
+      'login_username',
+    ]);
+    final passCol = findCol(const <String>[
+      'password',
+      'pass',
+      'login_password',
+    ]);
+    final noteCol = findCol(const <String>[
+      'note',
+      'notes',
+      'comment',
+      'comments',
+    ]);
 
     if (passCol < 0 && urlCol < 0 && nameCol < 0) {
       return const CsvImportPreview(
@@ -127,12 +146,14 @@ class CsvImportService {
         duplicateIndices: <int>{},
         skippedRows: 0,
         totalRows: 0,
-        errorMessage: 'Missing required columns (name, url, username, password).',
+        errorMessage:
+            'Missing required columns (name, url, username, password).',
       );
     }
 
     final existingSignatures = <String>{
-      for (final e in existingEntries.where((x) => !x.isDeleted)) _signatureFor(e),
+      for (final e in existingEntries.where((x) => !x.isDeleted))
+        _signatureFor(e),
     };
     final seenInFile = <String>{};
 
@@ -143,7 +164,8 @@ class CsvImportService {
 
     for (var r = 1; r < rows.length; r++) {
       final row = rows[r];
-      String cell(int col) => (col >= 0 && col < row.length) ? row[col].trim() : '';
+      String cell(int col) =>
+          (col >= 0 && col < row.length) ? row[col].trim() : '';
 
       final rawName = cell(nameCol);
       final url = cell(urlCol);
@@ -151,7 +173,10 @@ class CsvImportService {
       final password = cell(passCol);
       final notes = cell(noteCol);
 
-      if (rawName.isEmpty && url.isEmpty && username.isEmpty && password.isEmpty) {
+      if (rawName.isEmpty &&
+          url.isEmpty &&
+          username.isEmpty &&
+          password.isEmpty) {
         skipped++;
         continue;
       }
@@ -162,7 +187,10 @@ class CsvImportService {
 
       final title = rawName.isNotEmpty
           ? rawName
-          : _deriveTitleFromUrl(url, fallback: username.isNotEmpty ? username : 'Imported');
+          : _deriveTitleFromUrl(
+              url,
+              fallback: username.isNotEmpty ? username : 'Imported',
+            );
       final category = PasswordCategory.inferFromText(title, url);
 
       final entry = PasswordEntry(
@@ -203,7 +231,9 @@ class CsvImportService {
 
   String _normalizeHost(String url) {
     if (url.trim().isEmpty) return '';
-    final candidate = url.contains('://') ? url.trim() : 'https://${url.trim()}';
+    final candidate = url.contains('://')
+        ? url.trim()
+        : 'https://${url.trim()}';
     final uri = Uri.tryParse(candidate);
     if (uri == null || uri.host.isEmpty) return url.trim().toLowerCase();
     return uri.host.toLowerCase().replaceFirst(RegExp(r'^www\.'), '');
