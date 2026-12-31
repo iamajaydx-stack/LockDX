@@ -7,6 +7,9 @@ on:
     branches: [ main, master ]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build-apk:
     runs-on: ubuntu-latest
@@ -63,9 +66,25 @@ jobs:
       - name: Build release APK
         run: flutter build apk --release
 
+      - name: Copy APK with versioned name
+        run: cp build/app/outputs/flutter-apk/app-release.apk build/app/outputs/flutter-apk/LockDX-v1.0.0.apk
+
       - name: Upload LockDX APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: LockDX-release-apk
-          path: build/app/outputs/flutter-apk/app-release.apk
+          path: build/app/outputs/flutter-apk/LockDX-v1.0.0.apk
           retention-days: 30
+
+      - name: Publish direct download GitHub Release (push to main)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view v1.0.0 >/dev/null 2>&1; then
+            gh release upload v1.0.0 build/app/outputs/flutter-apk/LockDX-v1.0.0.apk --clobber
+          else
+            gh release create v1.0.0 build/app/outputs/flutter-apk/LockDX-v1.0.0.apk \
+              --title "LockDX v1.0.0 (Android APK)" \
+              --notes "Direct installable Android APK for LockDX v1.0.0 (package: com.ajaydx.lockdx, minSdk 24). Split-storage Google Drive vault (encrypted appDataFolder + unencrypted LockDX Vault with Documents/Photos/Videos/APKs/Other Files), 500 MB resumable uploads, Master Password + Face Lock only (zero fingerprint UI), AI Mix Dark/Light theme, HI/EN."
+          fi
